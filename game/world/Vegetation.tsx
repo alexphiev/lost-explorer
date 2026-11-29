@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { runStore } from '@/game/state/run'
 import { useRapier } from '@react-three/rapier'
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -57,7 +58,86 @@ function makeGeometries() {
     painted(new THREE.IcosahedronGeometry(0.9, 0), '#566a33', 1.3, 0.8, 0.3),
     painted(new THREE.IcosahedronGeometry(0.8, 0), '#43552a', 0.8, -0.7, -0.5),
   ])
-  return { conifer, broadleafTrunk, broadleaf, grass, flower, rock, bush }
+  // far versions: a handful of faces, no trunk detail
+  const coniferFar = mergeGeometries([
+    painted(new THREE.CylinderGeometry(0.2, 0.26, 2.4, 4), '#5e4330', 1.2),
+    painted(new THREE.ConeGeometry(1.9, 7.2, 5), '#33593a', 4.6),
+  ])
+  const broadleafFar = painted(new THREE.IcosahedronGeometry(2.4, 0), '#f2f2f2', 4.6)
+  const bushFar = painted(new THREE.IcosahedronGeometry(1.3, 0), '#4b5e2e', 1)
+  return { conifer, broadleafTrunk, broadleaf, grass, flower, rock, bush, coniferFar, broadleafFar, bushFar }
+}
+
+/** Drawn per 250 m chunk: off-screen chunks are culled; near chunks get the full mesh, far ones a cheap one, beyond FAR nothing (fog). */
+const CHUNK = 250
+const NEAR = 320
+const FAR = 850
+
+function useTiers(keys: { cx: number; cz: number }[]) {
+  const tiersNow = useCallback(() => {
+    const p = runStore.getState().playerPosition
+    return keys.map(({ cx, cz }) => {
+      const dx = Math.max(0, Math.abs(p.x - (cx + 0.5) * CHUNK) - CHUNK / 2)
+      const dz = Math.max(0, Math.abs(p.z - (cz + 0.5) * CHUNK) - CHUNK / 2)
+      const d = Math.hypot(dx, dz)
+      return d < NEAR ? 0 : d < FAR ? 1 : 2
+    })
+  }, [keys])
+  const [tiers, setTiers] = useState(tiersNow)
+  useEffect(() => {
+    setTiers(tiersNow())
+    const id = window.setInterval(() => {
+      const next = tiersNow()
+      setTiers((prev) => (prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next))
+    }, 700)
+    return () => window.clearInterval(id)
+  }, [tiersNow])
+  return tiers
+}
+
+interface LayerProps {
+  items: Instance[]
+  geo: THREE.BufferGeometry
+  /** cheap mesh for far chunks (null: not drawn far) */
+  far: THREE.BufferGeometry | null
+  mat: THREE.Material
+  colorOf: (it: Instance, out: THREE.Color) => void
+  squash?: (it: Instance) => number
+  sink?: number
+  shadow?: boolean
+}
+
+function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow }: Omit<LayerProps, 'far'>) {
+  const ref = useRef<THREE.InstancedMesh>(null)
+  useLayoutEffect(() => fill(ref.current, items, colorOf, squash, sink), [items, colorOf, squash, sink, geo])
+  return <instancedMesh ref={ref} args={[geo, mat, items.length]} castShadow={shadow} receiveShadow />
+}
+
+/** One vegetation layer split into chunks with distance tiers. */
+function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true }: LayerProps) {
+  const chunks = useMemo(() => {
+    const m = new Map<string, { cx: number; cz: number; items: Instance[] }>()
+    for (const it of items) {
+      const cx = Math.floor(it.x / CHUNK)
+      const cz = Math.floor(it.z / CHUNK)
+      const k = `${cx}:${cz}`
+      const c = m.get(k)
+      if (c) c.items.push(it)
+      else m.set(k, { cx, cz, items: [it] })
+    }
+    return [...m.values()]
+  }, [items])
+  const tiers = useTiers(chunks)
+  return (
+    <>
+      {chunks.map((c, i) => {
+        const t = tiers[i] ?? 2
+        if (t === 2 || (t === 1 && !far)) return null
+        const g = t === 0 ? geo : far!
+        return <ChunkMesh key={`${c.cx}:${c.cz}:${t}`} items={c.items} geo={g} mat={mat} colorOf={colorOf} squash={squash} sink={sink} shadow={shadow && t === 0} />
+      })}
+    </>
+  )
 }
 
 const tmpM = new THREE.Matrix4()
@@ -126,6 +206,14 @@ function VegetationColliders({ data }: { data: VegetationData }) {
   return null
 }
 
+const coniferColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.12, 0.25, 0.85 + it.tint * 0.25)
+const white = (_it: Instance, c: THREE.Color) => c.set('#ffffff')
+const broadleafColor = (it: Instance, c: THREE.Color) => c.set(BROADLEAF[Math.floor(it.tint * BROADLEAF.length)])
+const grassColor = (it: Instance, c: THREE.Color) => c.copy(DRY).lerp(LUSH, it.tint)
+const flowerColor = (it: Instance, c: THREE.Color) => c.set(FLOWERS[Math.floor(it.tint * FLOWERS.length)])
+const rockColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.05, 0.08, 0.45 + it.tint * 0.15)
+const bushColor = (it: Instance, c: THREE.Color) => c.setHSL(0.18 + it.tint * 0.06, 0.2, 0.8 + it.tint * 0.3)
+
 const BROADLEAF = ['#6f9a3e', '#7fa646', '#5d8a3a', '#8aa84a', '#c9a23a', '#b8642f']
 const FLOWERS = ['#f4f1e6', '#f1d65a', '#a98fd6', '#d9473a', '#f3b6c8']
 const DRY = new THREE.Color('#d8c477')
@@ -151,38 +239,16 @@ export default function Vegetation({ data }: { data: VegetationData }) {
     [],
   )
   useDisposeOnUnmount(geos, mats)
-  const conifers = useRef<THREE.InstancedMesh>(null)
-  const broadleafTrunks = useRef<THREE.InstancedMesh>(null)
-  const broadleaves = useRef<THREE.InstancedMesh>(null)
-  const grass = useRef<THREE.InstancedMesh>(null)
-  const flowers = useRef<THREE.InstancedMesh>(null)
-  const rocks = useRef<THREE.InstancedMesh>(null)
-  const bushes = useRef<THREE.InstancedMesh>(null)
-
-  useLayoutEffect(() => {
-    fill(conifers.current, data.conifers, (it, c) => c.setHSL(0.08 + it.tint * 0.12, 0.25, 0.85 + it.tint * 0.25), undefined, TREE_SINK)
-    fill(broadleafTrunks.current, data.broadleaves, (_it, c) => c.set('#ffffff'), undefined, TREE_SINK)
-    fill(broadleaves.current, data.broadleaves, (it, c) => {
-      c.set(BROADLEAF[Math.floor(it.tint * BROADLEAF.length)])
-    }, undefined, TREE_SINK)
-    fill(grass.current, data.grass, (it, c) => c.copy(DRY).lerp(LUSH, it.tint))
-    fill(flowers.current, data.flowers, (it, c) => c.set(FLOWERS[Math.floor(it.tint * FLOWERS.length)]))
-    fill(rocks.current, data.rocks, (it, c) => c.setHSL(0.08 + it.tint * 0.05, 0.08, 0.45 + it.tint * 0.15), rockSquash, ROCK_SINK)
-    fill(bushes.current, data.bushes, (it, c) => c.setHSL(0.18 + it.tint * 0.06, 0.2, 0.8 + it.tint * 0.3), undefined, 0.15)
-  }, [data])
-
   return (
     <>
       <VegetationColliders data={data} />
-      <instancedMesh ref={conifers} args={[geos.conifer, mats.conifer, data.conifers.length]} castShadow receiveShadow />
-      <instancedMesh ref={broadleafTrunks} args={[geos.broadleafTrunk, mats.broadleafTrunk, data.broadleaves.length]} castShadow receiveShadow />
-      <instancedMesh ref={broadleaves} args={[geos.broadleaf, mats.broadleaf, data.broadleaves.length]} castShadow receiveShadow />
-      <instancedMesh ref={grass} args={[geos.grass, mats.grass, data.grass.length]} receiveShadow />
-      <instancedMesh ref={flowers} args={[geos.flower, mats.flower, data.flowers.length]} />
-      <instancedMesh ref={rocks} args={[geos.rock, mats.rock, data.rocks.length]} castShadow receiveShadow />
-      {data.bushes.length > 0 && (
-        <instancedMesh ref={bushes} args={[geos.bush, mats.bush, data.bushes.length]} castShadow receiveShadow />
-      )}
+      <Layer items={data.conifers} geo={geos.conifer} far={geos.coniferFar} mat={mats.conifer} colorOf={coniferColor} sink={TREE_SINK} />
+      <Layer items={data.broadleaves} geo={geos.broadleafTrunk} far={geos.broadleafTrunk} mat={mats.broadleafTrunk} colorOf={white} sink={TREE_SINK} />
+      <Layer items={data.broadleaves} geo={geos.broadleaf} far={geos.broadleafFar} mat={mats.broadleaf} colorOf={broadleafColor} sink={TREE_SINK} />
+      <Layer items={data.grass} geo={geos.grass} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />
+      <Layer items={data.flowers} geo={geos.flower} far={null} mat={mats.flower} colorOf={flowerColor} shadow={false} />
+      <Layer items={data.rocks} geo={geos.rock} far={geos.rock} mat={mats.rock} colorOf={rockColor} squash={rockSquash} sink={ROCK_SINK} />
+      <Layer items={data.bushes} geo={geos.bush} far={geos.bushFar} mat={mats.bush} colorOf={bushColor} sink={0.15} />
     </>
   )
 }
