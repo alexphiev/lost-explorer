@@ -128,7 +128,7 @@ function reachable(field: HeightField, map: Terrain, start: Point, parent?: Int3
 }
 
 export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Valley {
-  const field = createHeightField(seed)
+  const field = createHeightField(seed, spec.geography)
   const map = sampleTerrain(field, MAP_SIZE, MAP_SEGMENTS)
   const start = { x: 0, z: 0 }
   const n = map.segments + 1

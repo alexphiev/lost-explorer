@@ -54,10 +54,25 @@ function makeGeometries() {
   ])
   const rock = new THREE.DodecahedronGeometry(1, 0)
   // thorny scrub: a tangle of dark blobs, ~2 m tall
+  // thorny scrub: a low, wide tangle of small clumps and a few bare thorny stems
+  const clump = (r: number, hex: string, y: number, x: number, z: number) => {
+    const g = new THREE.IcosahedronGeometry(r, 0)
+    g.scale(1.2, 0.7, 1.1)
+    return painted(g, hex, y, x, z)
+  }
+  const stem = (a: number, tilt: number) => {
+    const g = painted(new THREE.CylinderGeometry(0.02, 0.04, 1.4, 3), '#4a3a2a', 0.7)
+    g.rotateZ(tilt)
+    g.rotateY(a)
+    return g
+  }
   const bush = mergeGeometries([
-    painted(new THREE.IcosahedronGeometry(1.1, 0), '#4b5e2e', 0.9),
-    painted(new THREE.IcosahedronGeometry(0.9, 0), '#566a33', 1.3, 0.8, 0.3),
-    painted(new THREE.IcosahedronGeometry(0.8, 0), '#43552a', 0.8, -0.7, -0.5),
+    clump(0.75, '#4b5e2e', 0.5, 0, 0),
+    clump(0.6, '#566a33', 0.75, 0.7, 0.3),
+    clump(0.55, '#43552a', 0.45, -0.75, -0.4),
+    clump(0.5, '#3f5228', 0.4, 0.2, -0.8),
+    clump(0.45, '#5a6e36', 0.9, -0.3, 0.6),
+    stem(0.4, 0.5), stem(2.1, 0.6), stem(4.0, 0.45),
   ])
   // far versions: a handful of faces, no trunk detail
   const coniferFar = mergeGeometries([
@@ -66,7 +81,18 @@ function makeGeometries() {
   ])
   const broadleafFar = painted(new THREE.IcosahedronGeometry(2.4, 0), '#f2f2f2', 4.6)
   const bushFar = painted(new THREE.IcosahedronGeometry(1.3, 0), '#4b5e2e', 1)
-  return { conifer, broadleafTrunk, broadleaf, grass, flower, rock, bush, coniferFar, broadleafFar, bushFar }
+  // reeds: a tuft of tall thin blades with a brown head or two
+  const reedBlade = (a: number, tilt: number, h: number) => {
+    const g = painted(new THREE.ConeGeometry(0.035, h, 3), '#7d8f4a', h / 2)
+    g.rotateZ(tilt)
+    g.rotateY(a)
+    return g
+  }
+  const reed = mergeGeometries([
+    reedBlade(0, 0.08, 1.9), reedBlade(1.3, 0.16, 1.6), reedBlade(2.5, 0.1, 2.1), reedBlade(3.8, 0.2, 1.4), reedBlade(5, 0.12, 1.8),
+    painted(new THREE.CylinderGeometry(0.05, 0.05, 0.25, 4), '#6a4a2a', 2.05, 0.18, 0),
+  ])
+  return { reed, conifer, broadleafTrunk, broadleaf, grass, flower, rock, bush, coniferFar, broadleafFar, bushFar }
 }
 
 /** Drawn per 250 m chunk: off-screen chunks are culled; near chunks get the full mesh, far ones a cheap one, beyond FAR nothing (fog). */
@@ -274,6 +300,7 @@ export default function Vegetation({ data }: { data: VegetationData }) {
         <Layer key={`s${k}`} items={items} geo={species.shrubs[k].near} far={species.shrubs[k].far} mat={mats.shrubs} colorOf={leafColor} />
       ))}
       <Layer items={data.grass} geo={geos.grass} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />
+      {data.reeds && <Layer items={data.reeds} geo={geos.reed} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />}
       <Layer items={data.flowers} geo={geos.flower} far={null} mat={mats.flower} colorOf={flowerColor} shadow={false} />
       {bySp.rocks.map((items, k) => (
         <Layer key={`r${k}`} items={items} geo={species.rocks[k].near} far={species.rocks[k].far} mat={mats.rock} colorOf={rockColor} squash={k === 0 ? rockSquash : undefined} sink={ROCK_SINK} shadow={k !== 2} />

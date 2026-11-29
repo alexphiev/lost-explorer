@@ -1,4 +1,5 @@
 import type { ClueKind, GoalKind } from './goals'
+import type { Geography } from './terrain'
 
 /** How a valley ends and how the map hints at it. */
 export interface LevelSpec {
@@ -11,6 +12,8 @@ export interface LevelSpec {
   trail?: boolean
   /** journal line at the start, instead of the goal's own */
   intro?: string
+  /** the kind of land (default: a mountain valley) */
+  geography?: Geography
 }
 
 /** Free valleys (?seed=): the original rule, a village with smoke and no clues. */
@@ -44,8 +47,8 @@ export const LEVELS: Level[] = [
     id: 2,
     name: 'Cold Water',
     seed: 'bearing-02-cold-water',
-    blurb: 'Streams everywhere. Somewhere on the big river, a fisherman left his boat.',
-    spec: { goal: 'boat', distance: [700, 900], clues: ['tin', 'fireflies', 'line'] },
+    blurb: 'A wide, wet river plain: meanders, ponds and alder woods. Somewhere on the big river, a fisherman left his boat.',
+    spec: { geography: 'lowland', goal: 'boat', distance: [700, 900], clues: ['tin', 'fireflies', 'line'] },
   },
   {
     id: 3,

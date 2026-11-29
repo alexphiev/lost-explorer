@@ -135,6 +135,11 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] Fixed: a slow first second could kill the player at spawn (grace is now 4 s AND 180 frames; teleport resets the fall height; `?debug` never hurts)
 - [x] Interactions: grass, flowers, ferns, shrubs bend away from the player's legs (`plantMaterial`); footsteps by ground: crunchy litter in woods, stones on scree/outcrops/banks
 
+## Scenery 8: level 2 = a lowland river plain
+- [x] `Geography` ('mountain' | 'lowland') in `createHeightField`: lowland = gentle relief (macro 22 m, hills 9 m, ridges ×0.22, troughs 7 m), lakes almost everywhere they fit, wetter soil; level 2 uses it → ecotopes ≈ birch 30 %, beech 13 %, meadow 12 %, edge 11 %, bog 10 %, water + riverside 10 % (level 1: meadow/conifer/beech, alpine, cliffs)
+- [x] Reed beds (streamed) on banks, in bogs and shallow water; thorny scrub redrawn as a low tangle of small clumps with bare thorny stems, smaller (it read as giant boulders)
+- Next if needed: bog pools and tussocks, peat colour more visible
+
 ## Current task
 None. Redesign tasks 1–4 in PR #41, 5–6 in the follow-up PR; waiting for playtest.
 

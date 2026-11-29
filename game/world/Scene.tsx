@@ -166,7 +166,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   }, [active])
   const ground = useMemo(() => {
     const g = placeGround(world.terrain, valley.field, valley.seed, near, world.grid.at)
-    return { conifers: [], broadleaves: [], rocks: [], bushes: g.bushes, grass: g.grass, flowers: g.flowers }
+    return { conifers: [], broadleaves: [], rocks: [], bushes: g.bushes, grass: g.grass, flowers: g.flowers, reeds: g.reeds }
   }, [world, valley, near])
   const decor = useMemo(() => placeDecor(world.terrain, valley.field, valley.seed, near, world.grid.at), [world, valley, near])
   // trees and rocks the player can touch: only those around (the frame loop scans these lists)
