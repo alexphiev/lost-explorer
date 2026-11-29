@@ -37,6 +37,8 @@ export interface Site {
 export interface Ecology {
   site(x: number, z: number, out: Site): Site
   at(x: number, z: number): Ecotope
+  /** forest cover at world (x, z) for a site whose moisture and sun are known */
+  forest(x: number, z: number, s: Site): number
   /** ecotope from an already sampled site */
   classify(s: Site, x: number, z: number): Ecotope
 }
@@ -49,6 +51,9 @@ export function createEcology(seed: string, field: HeightField): Ecology {
   const woods = createNoise2D(makeRng(seed, 'ecology:woods'))
   const mix = createNoise2D(makeRng(seed, 'ecology:mix'))
   const tmp = createSite()
+
+  // woods come in big patches with clearings; wetter and shadier ground is more wooded
+  const forest = (x: number, z: number, s: Site) => 0.5 + 0.5 * fbm(woods, x / 420, z / 420, 3) + (s.moisture - 0.5) * 0.35 - s.sun * 0.08
 
   const site = (x: number, z: number, out: Site) => {
     const e = 3
@@ -74,8 +79,7 @@ export function createEcology(seed: string, field: HeightField): Ecology {
           break
         }
       }
-    // woods come in big patches with clearings; wetter and shadier ground is more wooded
-    out.forest = 0.5 + 0.5 * fbm(woods, x / 420, z / 420, 3) + (out.moisture - 0.5) * 0.35 - out.sun * 0.08
+    out.forest = forest(x, z, out)
     return out
   }
 
@@ -98,5 +102,5 @@ export function createEcology(seed: string, field: HeightField): Ecology {
     return 'beech'
   }
 
-  return { site, classify, at: (x, z) => classify(site(x, z, tmp), x, z) }
+  return { site, forest, classify, at: (x, z) => classify(site(x, z, tmp), x, z) }
 }

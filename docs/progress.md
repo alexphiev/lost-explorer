@@ -125,8 +125,8 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 ## Scenery (docs/scenery-plan.md)
 - [x] 1 Performance base: every vegetation layer drawn per 250 m chunk (frustum-culled instanced meshes), tiers checked every 0.7 s: full mesh < 320 m (casts shadows), cheap mesh < 850 m (no shadow; grass/flowers not drawn), nothing beyond (fog)
 - [x] 2 Ecotope map (`game/core/ecology.ts`): site = height, slope, moisture, sun (aspect), convexity, distance to water, forest cover (420 m noise patches); 12 ecotopes (≈ meadow 20 %, conifer 17 %, beech 16 %, edge 12 %, scree 9 %, scrub 8 %, alpine 1–5 %, outcrop 4–5 %, riverside/birch/water 3–4 %, bog ≤ 1 %); debug: `?debug=1`, G on the map. ~40–60 µs per site from the field: placement will need a grid from the world terrain
-- [ ] 3 Natural placement
-- [ ] 4 Variety
+- [x] 3 Natural placement (`game/core/flora.ts`): ecotopes on an 8 m world grid (water distance by flood fill, ~0.2 s), clustered Neyman–Scott placement per species with densities per ecotope and spacing (~0.3 s): ≈ 29k conifers, 17k broadleaves, 22k rocks (stones have no collider), 22k shrubs; more young than old; ground cover/decor weighted by ecotope (grass in meadows, ferns/mushrooms/logs in woods, pebbles on scree and banks), flowers in single-colour 15 m patches; the frame-loop lists (occluders, climbables, hazards) only hold what is within 280 m
+- [x] 4 Variety (`game/world/species.ts`): spruce, fir, pine, larch, dead tree, dwarf pine; beech, oak, birch, alder, willow; boulder, slab, stone, block; hazel, juniper, bramble, willow shrub, dwarf birch, young spruce. Lumpy jittered crowns and rocks, own colours per species, a cheap far model each; vegetation chunks are 500 m (fewer draw calls)
 - [ ] 5 Ground
 - [ ] 6 Set pieces and atmosphere
 
