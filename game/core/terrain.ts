@@ -56,7 +56,7 @@ export interface Terrain {
   maxHeight: number
 }
 
-function fbm(noise: (x: number, y: number) => number, x: number, z: number, octaves: number) {
+export function fbm(noise: (x: number, y: number) => number, x: number, z: number, octaves: number) {
   let sum = 0
   let amp = 1
   let freq = 1

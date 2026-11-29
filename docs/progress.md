@@ -124,7 +124,7 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 
 ## Scenery (docs/scenery-plan.md)
 - [x] 1 Performance base: every vegetation layer drawn per 250 m chunk (frustum-culled instanced meshes), tiers checked every 0.7 s: full mesh < 320 m (casts shadows), cheap mesh < 850 m (no shadow; grass/flowers not drawn), nothing beyond (fog)
-- [ ] 2 Ecotope map
+- [x] 2 Ecotope map (`game/core/ecology.ts`): site = height, slope, moisture, sun (aspect), convexity, distance to water, forest cover (420 m noise patches); 12 ecotopes (≈ meadow 20 %, conifer 17 %, beech 16 %, edge 12 %, scree 9 %, scrub 8 %, alpine 1–5 %, outcrop 4–5 %, riverside/birch/water 3–4 %, bog ≤ 1 %); debug: `?debug=1`, G on the map. ~40–60 µs per site from the field: placement will need a grid from the world terrain
 - [ ] 3 Natural placement
 - [ ] 4 Variety
 - [ ] 5 Ground

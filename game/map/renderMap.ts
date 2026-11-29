@@ -1,5 +1,6 @@
 import { FOG_FAR, FOG_UNSEEN } from '@/game/core/viewshed'
 import { isScrub, type Valley } from '@/game/core/valley'
+import { createSite, type Ecotope } from '@/game/core/ecology'
 
 type RGB = [number, number, number]
 const hex = (h: number): RGB => [(h >> 16) & 255, (h >> 8) & 255, h & 255]
@@ -128,6 +129,41 @@ export function renderMap(valley: Valley, fog: Uint8Array, out: ImageData) {
           ink(ix, iz + 1, col)
         }
       }
+    }
+  }
+}
+
+const ECO_COLOR: Record<Ecotope, RGB> = {
+  water: hex(0x4f8fc0),
+  riverside: hex(0x7fc4b0),
+  bog: hex(0x8a7a4a),
+  scrub: hex(0x6a4a2a),
+  meadow: hex(0xd8d070),
+  edge: hex(0xa0c060),
+  beech: hex(0x5a9a3a),
+  birch: hex(0xb0d890),
+  conifer: hex(0x1f5a35),
+  alpine: hex(0xc8c0a8),
+  scree: hex(0x9a948a),
+  outcrop: hex(0x5a5550),
+}
+
+/** Debug (?debug=1, G on the map): the ecotope of every map cell, ignoring the fog. */
+export function renderEcology(valley: Valley, out: ImageData) {
+  const t = valley.map
+  const n = t.segments + 1
+  const cell = t.size / t.segments
+  const site = createSite()
+  for (let iz = 0; iz < n; iz++) {
+    for (let ix = 0; ix < n; ix++) {
+      const x = -t.size / 2 + ix * cell
+      const z = -t.size / 2 + iz * cell
+      const c = ECO_COLOR[valley.ecology.classify(valley.ecology.site(x, z, site), x, z)]
+      const p = (iz * n + ix) * 4
+      out.data[p] = c[0]
+      out.data[p + 1] = c[1]
+      out.data[p + 2] = c[2]
+      out.data[p + 3] = 255
     }
   }
 }
