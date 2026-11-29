@@ -5,7 +5,7 @@ import { useRapier } from '@react-three/rapier'
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Instance, Vegetation as VegetationData } from '@/game/core/placement'
-import { bushMaterial, windMaterial } from '@/game/render/tsl/wind'
+import { bushMaterial, plantMaterial, windMaterial } from '@/game/render/tsl/wind'
 import { makeSpecies } from './species'
 import { texturedLambert } from '@/game/render/tsl/surface'
 
@@ -215,7 +215,7 @@ const white = (_it: Instance, c: THREE.Color) => c.set('#ffffff')
 const broadleafColor = (it: Instance, c: THREE.Color) => c.set(BROADLEAF[Math.floor(it.tint * BROADLEAF.length)])
 const grassColor = (it: Instance, c: THREE.Color) => c.copy(DRY).lerp(LUSH, it.tint)
 const flowerColor = (it: Instance, c: THREE.Color) => c.set(FLOWERS[Math.floor(it.tint * FLOWERS.length)])
-const rockColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.05, 0.08, 0.45 + it.tint * 0.15)
+const rockColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.05, 0.07, 0.33 + it.tint * 0.14)
 const bushColor = (it: Instance, c: THREE.Color) => c.setHSL(0.18 + it.tint * 0.06, 0.2, 0.8 + it.tint * 0.3)
 
 const BROADLEAF = ['#6f9a3e', '#7fa646', '#5d8a3a', '#8aa84a', '#c9a23a', '#b8642f']
@@ -252,11 +252,11 @@ export default function Vegetation({ data }: { data: VegetationData }) {
       conifer: windMaterial(0.35, 8),
       broadleafTrunk: windMaterial(0.45, 6),
       broadleaf: windMaterial(0.45, 6),
-      grass: windMaterial(0.18, 0.6),
-      flower: windMaterial(0.12, 0.45),
+      grass: plantMaterial(0.18, 0.6),
+      flower: plantMaterial(0.12, 0.45),
       rock: texturedLambert(1.8, 2), // grainy stone
       bush: bushMaterial(),
-      shrubs: windMaterial(0.12, 2),
+      shrubs: plantMaterial(0.12, 2, 1.6),
     }),
     [],
   )

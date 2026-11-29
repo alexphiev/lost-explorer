@@ -152,7 +152,7 @@ export function placeVegetation(t: Terrain, field: HeightField, seed: string): V
 }
 
 /** Ground cover is the densest layer: only within GROUND_RADIUS of `around` (tile-local), rebuilt as the player moves. */
-export const GROUND_RADIUS = 200
+export const GROUND_RADIUS = 150
 type EcoAt = (x: number, z: number) => Ecotope
 const by = (eco: EcoAt | undefined, table: Partial<Record<Ecotope, number>>, other = 0.1) => (eco ? (x: number, z: number) => table[eco(x, z)] ?? other : undefined)
 /** flowers bloom in patches (~15 m) of one kind */
@@ -167,7 +167,7 @@ export function placeGround(t: Terrain, field: HeightField, seed: string, around
     // the dense thicket layer of scrub, close by only
     bushes: scrubBushes(t, field, seed, 8000, 3.5, 1, around, 250),
     // grass tufts and flowers: flat-ish meadows
-    grass: scatter(t, field.water, seed, 'grass', 1400, (s) => (s.slope > 0.45 ? 0 : 1 - smooth(0.55, 0.8, s.h)), 0.6, 1.4, 1.5, R, around, grassW),
+    grass: scatter(t, field.water, seed, 'grass', 4200, (s) => (s.slope > 0.45 ? 0 : 1 - smooth(0.55, 0.8, s.h)), 0.6, 1.4, 1.5, R, around, grassW),
     flowers: scatter(t, field.water, seed, 'flowers', 500, (s) =>
       s.slope > 0.35 ? 0 : (1 - smooth(0.3, 0.55, s.h)) * (0.3 + 0.7 * (1 - Math.abs(s.moisture - 0.5) * 2)), 0.6, 1.2, 2, R, around, flowerPatch),
   }

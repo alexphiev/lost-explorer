@@ -11,6 +11,8 @@ export interface PlayerAudio {
   wade: number
   /** standing on rock or scree rather than grass and earth */
   rock: boolean
+  /** forest floor (leaves, needles): a softer, crunchier step */
+  litter: boolean
 }
 
 interface Run {
@@ -30,5 +32,5 @@ interface Run {
   sceneEnteredAt: number
 }
 
-export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, night: 0, sceneEnteredAt: 0, audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false } }))
+export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, night: 0, sceneEnteredAt: 0, audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false, litter: false } }))
 export const runStore = useRun

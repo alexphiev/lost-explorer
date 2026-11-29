@@ -130,6 +130,11 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] 5 Ground: terrain colour blends toward the ecotope's ground (needles under conifers, leaf litter under beech, grey scree/outcrop, pale alpine, peat in bogs, olive under scrub), dithered so the 8 m grid doesn't show; wet gravel within 8 m of water
 - [x] 6 Set pieces (`game/core/traces.ts`): ~9 dry-stone walls with fallen gaps (merged low-poly stones, colliders), ~5 old fences with missing rails and leaning posts, 2 ruined shepherd huts, ~7 woodpiles at forest edges; erratic blocks and summit trees already exist. Not done: morning valley mist (atmosphere) — next if the look needs it
 
+## Scenery 7: level 1 polish from screenshots + interactions
+- [x] Screenshot loop (headless Chromium, `?debug=1`, teleport to the start, one spot per ecotope, the summit). Found and fixed: forests far too sparse (spruce 210/ha, beech 130/ha, birch 110/ha → ~71k trees), steep slopes all classed scree (now scree only above h 0.4 and slope 0.7; outcrop > 1.1), blocky 8 m ground-colour patches (now per-vertex tint averaged over ±5 m), pale gravel on banks too strong, rocks too white in the sun, flat cliff faces (now faceted), grass too sparse (×3 within 150 m)
+- [x] Fixed: a slow first second could kill the player at spawn (grace is now 4 s AND 180 frames; teleport resets the fall height; `?debug` never hurts)
+- [x] Interactions: grass, flowers, ferns, shrubs bend away from the player's legs (`plantMaterial`); footsteps by ground: crunchy litter in woods, stones on scree/outcrops/banks
+
 ## Current task
 None. Redesign tasks 1–4 in PR #41, 5–6 in the follow-up PR; waiting for playtest.
 

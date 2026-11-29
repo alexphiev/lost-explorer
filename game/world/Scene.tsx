@@ -352,6 +352,10 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     (x: number, z: number) => valley.field.scrub(x + world.terrain.centerX, z + world.terrain.centerZ),
     [valley, world],
   )
+  const groundAt = useCallback((x: number, z: number) => {
+    const e = world.grid.at(x, z)
+    return e === 'scree' || e === 'outcrop' || e === 'riverside' ? 1 : e === 'conifer' || e === 'beech' || e === 'birch' ? 2 : 0
+  }, [world])
   const streamAt = useCallback(
     (x: number, z: number, out: WaterSample) => valley.field.stream(x + world.terrain.centerX, z + world.terrain.centerZ, out),
     [valley, world],
@@ -407,7 +411,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('debug')) return
     const w = window as unknown as { __bearingWorld?: unknown }
-    w.__bearingWorld = { climbables, waterAt, height: (x: number, z: number) => heightAt(world.terrain, x, z), player: runStore.getState().playerPosition, sun: SUN_DIR }
+    w.__bearingWorld = { eco: world.grid.at, goal: { x: valley.goal.x, z: valley.goal.z }, clues: valley.clues, climbables, waterAt, height: (x: number, z: number) => heightAt(world.terrain, x, z), player: runStore.getState().playerPosition, sun: SUN_DIR }
     return () => {
       delete w.__bearingWorld
     }
@@ -467,6 +471,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
               climbables={climbables}
               waterAt={waterAt}
               scrubAt={scrubAt}
+              groundAt={groundAt}
               streamAt={streamAt}
               energy={startEnergy}
               health={startHealth}
