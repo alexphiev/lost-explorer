@@ -5,6 +5,8 @@ import * as THREE from 'three/webgpu'
 import { CuboidCollider, HeightfieldCollider, RigidBody } from '@react-three/rapier'
 import { worldRel, type Terrain as TerrainData } from '@/game/core/terrain'
 import { terrainMaterial } from '@/game/render/tsl/surface'
+import type { EcoGrid } from '@/game/core/flora'
+import type { Ecotope } from '@/game/core/ecology'
 
 const DRY_GRASS = new THREE.Color('#c2b25f')
 const LUSH_GRASS = new THREE.Color('#77a24a')
@@ -14,6 +16,21 @@ const ALPINE = new THREE.Color('#a7a571')
 const ROCK_WARM = new THREE.Color('#8f8273')
 const ROCK_COOL = new THREE.Color('#a29d94')
 const ROCK_DARK = new THREE.Color('#6b645c')
+
+/** ground by ecotope: needles under conifers, leaf litter under beech, grey scree, gravel by the water, peat in bogs */
+const ECO_GROUND: Partial<Record<Ecotope, [THREE.Color, number]>> = {
+  conifer: [new THREE.Color('#4b4a30'), 0.55],
+  beech: [new THREE.Color('#6e5c3a'), 0.4],
+  birch: [new THREE.Color('#7c8a48'), 0.25],
+  edge: [new THREE.Color('#6a7a3a'), 0.2],
+  alpine: [new THREE.Color('#a6a27c'), 0.35],
+  scree: [new THREE.Color('#9a958c'), 0.7],
+  outcrop: [new THREE.Color('#8a857c'), 0.5],
+  riverside: [new THREE.Color('#9e9480'), 0.45],
+  bog: [new THREE.Color('#646436'), 0.5],
+  scrub: [new THREE.Color('#5c5a34'), 0.35],
+}
+const ecoTint = new THREE.Color()
 
 const smooth = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
@@ -27,7 +44,7 @@ const DETAIL_RADIUS = 750 // metres from the player to a chunk's centre
 const SKIRT = 6 // metres: coarse chunks hang a skirt down their edges, hiding cracks against detailed neighbours
 
 /** Mesh for the cells [ix0, ix0 + count) × [iz0, iz0 + count), one vertex every `step` cells. */
-function buildGeometry(t: TerrainData, ix0: number, iz0: number, count: number, step: number) {
+function buildGeometry(t: TerrainData, ix0: number, iz0: number, count: number, step: number, grid?: EcoGrid) {
   const n = t.segments + 1
   const cell = t.size / t.segments
   const cellsPerSide = count / step
@@ -67,6 +84,19 @@ function buildGeometry(t: TerrainData, ix0: number, iz0: number, count: number, 
     const band = 0.5 + 0.5 * Math.sin(y * 0.35 + Math.sin(a.x * 0.01) * 2)
     rock.copy(ROCK_WARM).lerp(ROCK_COOL, band * 0.8).lerp(ROCK_DARK, smooth(0.5, 0.8, slope) * 0.6)
 
+    if (grid) {
+      // the ecotope colours the ground (a little dithered so cells don't show)
+      const cx = (a.x + b.x + c.x) / 3 + (hash - 0.5) * 6
+      const cz = (a.z + b.z + c.z) / 3 + (hash - 0.5) * 6
+      const e = ECO_GROUND[grid.at(cx, cz)]
+      if (e) {
+        ecoTint.copy(e[0])
+        grass.lerp(ecoTint, e[1] * (0.8 + hash * 0.4))
+      }
+      // wet gravel right at the water's edge
+      const w = grid.waterAt(cx, cz)
+      if (w > 0 && w <= 8 && slope < 0.3) grass.lerp(ECO_GROUND.riverside![0], 0.5)
+    }
     color.copy(grass).lerp(rock, smooth(0.22, 0.38, slope + (hash - 0.5) * 0.06))
     color.offsetHSL((hash - 0.5) * 0.012, 0, (hash - 0.5) * 0.05)
 
@@ -115,17 +145,17 @@ function buildGeometry(t: TerrainData, ix0: number, iz0: number, count: number, 
   return geo
 }
 
-function Chunk({ terrain, cx, cz, detailed, material }: { terrain: TerrainData; cx: number; cz: number; detailed: boolean; material: THREE.Material }) {
+function Chunk({ terrain, cx, cz, detailed, material, grid }: { terrain: TerrainData; cx: number; cz: number; detailed: boolean; material: THREE.Material; grid?: EcoGrid }) {
   const geometry = useMemo(
-    () => buildGeometry(terrain, cx * CHUNK_CELLS, cz * CHUNK_CELLS, CHUNK_CELLS, detailed ? 1 : LOD_STEP),
-    [terrain, cx, cz, detailed],
+    () => buildGeometry(terrain, cx * CHUNK_CELLS, cz * CHUNK_CELLS, CHUNK_CELLS, detailed ? 1 : LOD_STEP, grid),
+    [terrain, cx, cz, detailed, grid],
   )
   // the geometry is passed as a prop: R3F won't free it for us
   useEffect(() => () => geometry.dispose(), [geometry])
   return <mesh geometry={geometry} material={material} receiveShadow />
 }
 
-export default function Terrain({ terrain }: { terrain: TerrainData }) {
+export default function Terrain({ terrain, grid }: { terrain: TerrainData; grid?: EcoGrid }) {
   const material = useMemo(terrainMaterial, [])
   useEffect(() => () => material.dispose(), [material])
   const chunks = terrain.segments / CHUNK_CELLS
@@ -164,7 +194,7 @@ export default function Terrain({ terrain }: { terrain: TerrainData }) {
   return (
     <>
       {detail.map((d, i) => (
-        <Chunk key={i} terrain={terrain} cx={i % chunks} cz={Math.floor(i / chunks)} detailed={d} material={material} />
+        <Chunk key={i} terrain={terrain} cx={i % chunks} cz={Math.floor(i / chunks)} detailed={d} material={material} grid={grid} />
       ))}
       <RigidBody type="fixed" colliders={false}>
         <HeightfieldCollider

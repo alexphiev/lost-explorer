@@ -30,7 +30,8 @@ import SoundScape from './SoundScape'
 import Daylight, { DaylightFog, SUN_DIR } from './Daylight'
 import PostFX from './PostFX'
 import Village from './Village'
-import { BerryBushes, CampProp, ClueProp, GoalProp, NorthStar, SummitTree } from './Landmarks'
+import { placeTraces } from '@/game/core/traces'
+import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, NorthStar, SummitTree } from './Landmarks'
 import { campSpot, campVerdict } from '@/game/core/camp'
 import Decor, { LOG_HALF, LOG_R } from './Decor'
 
@@ -136,6 +137,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     return {
       terrain,
       grid,
+      traces: placeTraces(terrain, grid, valley.seed),
       vegetation,
       berries: placeBerries(terrain, valley.field, valley.seed),
       // a tall dead tree on every summit in the world: landmarks to aim for
@@ -440,13 +442,14 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         <Daylight getHour={getHour} />
         <Suspense fallback={null}>
           <Physics timeStep={1 / 60} paused={!active}>
-            <Terrain terrain={t} />
+            <Terrain terrain={t} grid={world.grid} />
             <Vegetation data={world.vegetation} />
             <Vegetation data={ground} />
             <Decor data={decor} />
             <Village houses={world.houses} />
             {world.goal && valley.goal.kind !== 'village' && <GoalProp kind={valley.goal.kind} at={world.goal} />}
             <NorthStar />
+            <Traces traces={world.traces} terrain={world.terrain} />
             <BerryBushes bushes={world.berries} eaten={run?.eaten ?? []} />
             {world.summits.map((p, i) => (
               <SummitTree key={i} x={p.x} y={p.y} z={p.z} />

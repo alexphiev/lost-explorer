@@ -127,8 +127,8 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] 2 Ecotope map (`game/core/ecology.ts`): site = height, slope, moisture, sun (aspect), convexity, distance to water, forest cover (420 m noise patches); 12 ecotopes (≈ meadow 20 %, conifer 17 %, beech 16 %, edge 12 %, scree 9 %, scrub 8 %, alpine 1–5 %, outcrop 4–5 %, riverside/birch/water 3–4 %, bog ≤ 1 %); debug: `?debug=1`, G on the map. ~40–60 µs per site from the field: placement will need a grid from the world terrain
 - [x] 3 Natural placement (`game/core/flora.ts`): ecotopes on an 8 m world grid (water distance by flood fill, ~0.2 s), clustered Neyman–Scott placement per species with densities per ecotope and spacing (~0.3 s): ≈ 29k conifers, 17k broadleaves, 22k rocks (stones have no collider), 22k shrubs; more young than old; ground cover/decor weighted by ecotope (grass in meadows, ferns/mushrooms/logs in woods, pebbles on scree and banks), flowers in single-colour 15 m patches; the frame-loop lists (occluders, climbables, hazards) only hold what is within 280 m
 - [x] 4 Variety (`game/world/species.ts`): spruce, fir, pine, larch, dead tree, dwarf pine; beech, oak, birch, alder, willow; boulder, slab, stone, block; hazel, juniper, bramble, willow shrub, dwarf birch, young spruce. Lumpy jittered crowns and rocks, own colours per species, a cheap far model each; vegetation chunks are 500 m (fewer draw calls)
-- [ ] 5 Ground
-- [ ] 6 Set pieces and atmosphere
+- [x] 5 Ground: terrain colour blends toward the ecotope's ground (needles under conifers, leaf litter under beech, grey scree/outcrop, pale alpine, peat in bogs, olive under scrub), dithered so the 8 m grid doesn't show; wet gravel within 8 m of water
+- [x] 6 Set pieces (`game/core/traces.ts`): ~9 dry-stone walls with fallen gaps (merged low-poly stones, colliders), ~5 old fences with missing rails and leaning posts, 2 ruined shepherd huts, ~7 woodpiles at forest edges; erratic blocks and summit trees already exist. Not done: morning valley mist (atmosphere) — next if the look needs it
 
 ## Current task
 None. Redesign tasks 1–4 in PR #41, 5–6 in the follow-up PR; waiting for playtest.
