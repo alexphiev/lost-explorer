@@ -122,6 +122,14 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] Clues are found only within 20 m (cairns: 150 m in line of sight, night lights unchanged), then pinned on the map; no camera help: the player spots them by themselves (user's call)
 - [x] Level 1 = find the GR and follow it: an invisible route (`layTrail`) from the map edge to the village, passing 120–400 m from the start; only its posts show, one every ~70 m, with the red-and-white GR mark, an arrow board pointing the way on, and boot prints leaving it (no drawn path, in 3D or on the map: user's call)
 
+## Scenery (docs/scenery-plan.md)
+- [ ] 1 Performance base (chunked instancing, LOD)
+- [ ] 2 Ecotope map
+- [ ] 3 Natural placement
+- [ ] 4 Variety
+- [ ] 5 Ground
+- [ ] 6 Set pieces and atmosphere
+
 ## Current task
 None. Redesign tasks 1–4 in PR #41, 5–6 in the follow-up PR; waiting for playtest.
 
