@@ -87,8 +87,18 @@ function WarmUp({ onReady }: { onReady: () => void }) {
 
 /** Frame rate, frame time, draw calls and triangles, written into a DOM node twice a second (no re-render). */
 function PerfProbe({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
-  const acc = useRef({ frames: 0, since: 0, worst: 0, last: 0 })
+  const acc = useRef({ frames: 0, since: 0, worst: 0, last: 0, draws: 0, tris: 0 })
   useFrame(({ gl }) => {
+    // the renderer zeroes its counters at the start of each render (before this runs): count by hand instead,
+    // reading what the last frame drew (all passes, shadows included) and resetting here
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ri = (gl as any).info
+    if (ri) {
+      ri.autoReset = false
+      acc.current.draws = ri.render.drawCalls
+      acc.current.tris = ri.render.triangles
+      ri.reset()
+    }
     const now = performance.now()
     const a = acc.current
     if (a.last) a.worst = Math.max(a.worst, now - a.last)
@@ -98,10 +108,8 @@ function PerfProbe({ target }: { target: React.RefObject<HTMLDivElement | null> 
     if (now - a.since < 500) return
     const el = target.current
     if (el) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const info = (gl as any).info?.render
       const fps = (a.frames * 1000) / (now - a.since)
-      el.textContent = `${fps.toFixed(0)} fps · ${(1000 / fps).toFixed(1)} ms (worst ${a.worst.toFixed(0)}) · ${info ? `${info.drawCalls} draws · ${(info.triangles / 1e6).toFixed(2)} M tris` : ''}`
+      el.textContent = `${fps.toFixed(0)} fps · ${(1000 / fps).toFixed(1)} ms (worst ${a.worst.toFixed(0)}) · ${a.draws} draws · ${(a.tris / 1e6).toFixed(2)} M tris`
       el.style.color = fps < 30 ? '#ff8a6a' : fps < 50 ? '#ffd27a' : '#b8f0b0'
     }
     a.frames = 0
