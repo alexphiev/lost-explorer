@@ -142,7 +142,7 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   const index = (x: number, z: number) => Math.round((z + map.size / 2) / cell) * n + Math.round((x + map.size / 2) / cell)
   const site = { field, map, ok, index }
   const goal = placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
-  const trail = spec.trail ? layTrail(site, goal) : undefined
+  const trail = spec.trail ? layTrail(site, goal, seed) : undefined
   const clues = trail ? waymarks(site, trail) : placeClues(site, seed, spec, goal, parent)
   return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
@@ -151,14 +151,27 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
  * A long-distance trail (GR) to the goal: it enters from the map edge on the far side and passes 120–400 m from the
  * start (close enough to find, not under your feet), following walkable ground. Smoothed, resampled every 4 m.
  */
-function layTrail(s: SiteInfo, goal: Goal): Point[] | undefined {
+function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
   const n = s.map.segments + 1
   const cell = s.map.size / s.map.segments
   const half = s.map.size / 2
   const gl = Math.hypot(goal.x, goal.z) || 1
   const ux = goal.x / gl
   const uz = goal.z / gl
-  // one search from the goal; each entry point on the far edge is then just a trace back along it
+  const rng = makeRng(seed, 'trail')
+  const toPoint = (i: number) => ({ x: (i % n) * cell - half, z: Math.floor(i / n) * cell - half })
+  // shortest walkable way from `from` to `to` (one search from `to`, traced back from `from`)
+  const leg = (from: Point, to: Point, par?: Int32Array): Point[] => {
+    let parent = par
+    if (!parent) {
+      parent = new Int32Array(n * n).fill(-1)
+      reachable(s.field, s.map, to, parent)
+    }
+    const out: Point[] = []
+    for (let i = s.index(from.x, from.z); i >= 0 && out.length < n * n; i = parent[i]) out.push(toPoint(i))
+    return out
+  }
+  // one search from the goal: which entry points and bends can reach it at all
   const parent = new Int32Array(n * n).fill(-1)
   const ok = reachable(s.field, s.map, { x: goal.x, z: goal.z }, parent)
   let best: Point[] | undefined
@@ -166,22 +179,45 @@ function layTrail(s: SiteInfo, goal: Goal): Point[] | undefined {
   for (const side of [180, -180, 260, -260, 360, -360, 480, -480]) {
     const ex = Math.max(-half + 120, Math.min(half - 120, -ux * (half - 150) - uz * side))
     const ez = Math.max(-half + 120, Math.min(half - 120, -uz * (half - 150) + ux * side))
-    const e = s.index(ex, ez)
-    if (!ok[e]) continue
-    const path: Point[] = []
-    let nearest = Infinity
-    for (let i = e; i >= 0 && path.length < n * n; i = parent[i]) {
-      const p = { x: (i % n) * cell - half, z: Math.floor(i / n) * cell - half }
-      path.push(p)
-      nearest = Math.min(nearest, Math.hypot(p.x, p.z))
+    if (!ok[s.index(ex, ez)]) continue
+    // a real trail wanders: it swings from side to side around the straight line (bends 120–260 m off it),
+    // following whatever ground lets it through between the bends
+    const lx = goal.x - ex
+    const lz = goal.z - ez
+    const ll = Math.hypot(lx, lz) || 1
+    const px = -lz / ll
+    const pz = lx / ll
+    for (const phase of [1, -1]) {
+      const bends: Point[] = []
+      for (let k = 1; k <= 5; k++) {
+        const t = k / 6
+        let off = phase * (k % 2 ? 1 : -1) * (120 + rng() * 140)
+        for (let tries = 0; tries < 4; tries++, off *= 0.55) {
+          const b = { x: ex + lx * t + px * off, z: ez + lz * t + pz * off }
+          if (Math.abs(b.x) < half - 60 && Math.abs(b.z) < half - 60 && ok[s.index(b.x, b.z)]) {
+            bends.push(b)
+            break
+          }
+        }
+      }
+      const stops = [{ x: ex, z: ez }, ...bends]
+      const path: Point[] = []
+      for (let k = 0; k < stops.length; k++) {
+        const to = k + 1 < stops.length ? stops[k + 1] : { x: goal.x, z: goal.z }
+        const part = leg(stops[k], to, k + 1 < stops.length ? undefined : parent)
+        path.push(...(k + 1 < stops.length ? part.slice(0, -1) : part))
+      }
+      let nearest = Infinity
+      for (const p of path) nearest = Math.min(nearest, Math.hypot(p.x, p.z))
+      // the trail should pass 120–400 m from the start; if none does, keep the closest to that band
+      const miss = nearest < 120 ? 120 - nearest : nearest > 400 ? nearest - 400 : 0
+      if (miss < bestMiss) {
+        bestMiss = miss
+        best = path
+      }
+      if (miss === 0) break
     }
-    // the trail should pass 120–400 m from the start; if none does, keep the closest to that band
-    const miss = nearest < 120 ? 120 - nearest : nearest > 400 ? nearest - 400 : 0
-    if (miss < bestMiss) {
-      bestMiss = miss
-      best = path
-    }
-    if (miss === 0) break
+    if (bestMiss === 0) break
   }
   if (!best) return undefined
   let pts = best
