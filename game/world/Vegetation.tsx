@@ -221,9 +221,20 @@ export const CON_DWARF = 5
 export const ROCK_SINK = 0.25
 export const TREE_SINK = 0.2
 
-/** Fixed colliders: trunks (conifers a bit wider: low branches) and rocks. Created imperatively (2 500 colliders). */
-function VegetationColliders({ data }: { data: VegetationData }) {
+/** Fixed colliders: trunks (conifers a bit wider: low branches) and rocks within COLLIDER_RADIUS of the player. Created imperatively. */
+/** metres around the player that get trunk and rock colliders (rebuilt as `near` moves, every ~60 m) */
+const COLLIDER_RADIUS = 220
+
+function VegetationColliders({ data, near }: { data: VegetationData; near?: { x: number; z: number } }) {
   const { world, rapier } = useRapier()
+  // only what you can bump into soon: the whole valley was ~55k colliders built at load and kept in the physics
+  // broad phase (what you see far away is unchanged, it is drawn separately)
+  const local = useMemo(() => {
+    if (!near) return data
+    const R2 = COLLIDER_RADIUS * COLLIDER_RADIUS
+    const keep = (l: Instance[]) => l.filter((it) => (it.x - near.x) ** 2 + (it.z - near.z) ** 2 < R2)
+    return { ...data, conifers: keep(data.conifers), broadleaves: keep(data.broadleaves), rocks: keep(data.rocks) }
+  }, [data, near])
   // Layout effect on purpose: its cleanup runs before <Physics>' passive cleanup frees the world
   // (StrictMode double-mount in dev, and leaving the scene). With useEffect the cleanup reached a
   // freed/recreated world, Rapier panicked, and every later call failed with
@@ -237,13 +248,13 @@ function VegetationColliders({ data }: { data: VegetationData }) {
         body,
       )
     }
-    for (const it of data.conifers) {
+    for (const it of local.conifers) {
       if (it.sp === CON_DWARF) trunk(it, 1.1, 2) // a low, wide mountain pine: walk around it
       else if (it.sp === CON_DEAD) trunk(it, 0.35, 7)
       else trunk(it, 0.7, 4)
     }
-    for (const it of data.broadleaves) trunk(it, 0.35, 3)
-    for (const it of data.rocks) {
+    for (const it of local.broadleaves) trunk(it, 0.35, 3)
+    for (const it of local.rocks) {
       if (it.sp === ROCK_STONE) continue // stones: you walk over them
       const half = rockHalf(it)
       world.createCollider(
@@ -253,7 +264,7 @@ function VegetationColliders({ data }: { data: VegetationData }) {
     }
     // scrub has no collider: you push through it, slowly (see Player), and it tilts away (shrubMaterial)
     return () => world.removeRigidBody(body)
-  }, [world, rapier, data])
+  }, [world, rapier, local])
   return null
 }
 
@@ -275,7 +286,7 @@ function useDisposeOnUnmount(...groups: Record<string, { dispose(): void }>[]) {
   useEffect(() => () => groups.forEach((g) => Object.values(g).forEach((r) => r.dispose())), groups)
 }
 
-export default function Vegetation({ data }: { data: VegetationData }) {
+export default function Vegetation({ data, near }: { data: VegetationData; near?: { x: number; z: number } }) {
   const geos = useMemo(makeGeometries, [])
   const species = useMemo(makeSpecies, [])
   useEffect(
@@ -309,7 +320,7 @@ export default function Vegetation({ data }: { data: VegetationData }) {
   useDisposeOnUnmount(geos, mats)
   return (
     <>
-      <VegetationColliders data={data} />
+      <VegetationColliders data={data} near={near} />
       {bySp.conifers.map((items, k) => (
         <Layer key={`c${k}`} items={items} geo={species.conifers[k].near} far={species.conifers[k].far} mat={mats.conifer} colorOf={leafColor} sink={TREE_SINK} />
       ))}
