@@ -324,7 +324,7 @@ export default function Player({
     // falls
     fallT: 0,
     fallDur: 1.6,
-    fallKind: 0, // 0 trip forward, 1 crumple (hard landing)
+    fallKind: 0, // 0 trip forward, 1 crumple (hard landing), 2 tumble (rolls down a steep slope)
     fallVx: 0,
     fallVz: 0,
     fallGround: -Infinity, // standing on a rock / log when it happened
@@ -632,7 +632,8 @@ export default function Player({
         else g.steepTime = Math.max(0, g.steepTime - dt * 2)
         const dark = 1 + 2 * run.night // you see the ground less well at night
         if (steepRun && g.steepTime > 0.35 && Math.random() < dt * 3 * dark) {
-          startFall(0, 4 + Math.random() * 4, fwd.x * speedNow * 0.5, fwd.z * speedNow * 0.5, 'Too steep to run: your legs run away from you and you tumble')
+          // you keep going down the hill: rolling ~3–5 m before you sprawl
+          startFall(2, 4 + Math.random() * 4, fwd.x * speedNow * 0.95, fwd.z * speedNow * 0.95, 'Too steep to run: your legs run away from you and you tumble down the slope')
         } else if (running && water - feet > 0.05 && water - feet < 0.9 && Math.random() < dt * WET_SLIP_RATE * dark) {
           startFall(0, 3 + Math.random() * 3, fwd.x * speedNow * 0.3, fwd.z * speedNow * 0.3, 'You slip on a wet stone')
         }
@@ -655,7 +656,7 @@ export default function Player({
       // grace: the first seconds AND the first frames (a slow machine can spend seconds on its first frames)
       const settling = performance.now() - bornAt.current < SPAWN_GRACE_MS || framesSince.current < 180
       const d = settling || noHurt ? 0 : Math.min(cur, Math.round(damage))
-      g.fallDur = kind === 0 ? 1.5 + d * 0.03 : 1.4 + Math.min(1.6, d * 0.025)
+      g.fallDur = kind === 0 ? 1.5 + d * 0.03 : kind === 2 ? 2.8 + d * 0.03 : 1.4 + Math.min(1.6, d * 0.025)
       run.injury += d
       g.fallMsg = d > 0 ? `${msg}  ·  −${d} health` : msg
       if (debugLog) console.info(`[fall] ${msg} −${d}`)
@@ -792,8 +793,10 @@ export default function Player({
     if (g.mode === 'fallen') {
       g.fallT = Math.min(1, g.fallT + dt / g.fallDur)
       // skid to a stop along the ground (or bounce back off a trunk)
-      g.fallVx = damp(g.fallVx, 0, 3, dt)
-      g.fallVz = damp(g.fallVz, 0, 3, dt)
+      // a tumble keeps rolling down until you sprawl, then stops short
+      const brake = g.fallKind === 2 ? (g.fallT < 0.6 ? 0.9 : 6) : 3
+      g.fallVx = damp(g.fallVx, 0, brake, dt)
+      g.fallVz = damp(g.fallVz, 0, brake, dt)
       // the rock / log you fell on only holds you while you're still on it
       if (g.fallGround > -Infinity && Math.hypot(P.x - g.fallX, P.z - g.fallZ) > 0.6) g.fallGround = -Infinity
       const gy = Math.max(hC, g.fallGround) + ROOT_TO_FEET
@@ -1065,7 +1068,10 @@ export default function Player({
     }
     if (body.current) {
       body.current.position.set(g.bodyX, g.bodyY, g.bodyZ)
-      body.current.rotation.x = damp(body.current.rotation.x, pose.bodyPitch, 6, dt)
+      // a roll is set as is (easing would lag a full turn behind); otherwise ease, taking the short way round
+      // (a roll ends at 4π: back to 0 without spinning backwards)
+      if (g.mode === 'fallen' && g.fallKind === 2) body.current.rotation.x = pose.bodyPitch
+      else body.current.rotation.x = damp(pose.bodyPitch + wrapAngle(body.current.rotation.x - pose.bodyPitch), pose.bodyPitch, 6, dt)
       body.current.rotation.z = damp(body.current.rotation.z, pose.bodyRoll, 8, dt)
       body.current.rotation.y = damp(body.current.rotation.y, pose.bodyYaw, 8, dt)
     }
