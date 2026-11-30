@@ -430,6 +430,14 @@ export function SummitTree({ x, y, z }: { x: number; y: number; z: number }) {
  * A GR trail post (local +x = the way on): a wooden post with the red and white GR mark, an arrow board pointing
  * along the trail, and a few boot prints leaving it in that direction.
  */
+const ARROW_HEAD = (() => {
+  const sh = new THREE.Shape()
+  sh.moveTo(0, -0.13)
+  sh.lineTo(0.2, 0)
+  sh.lineTo(0, 0.13)
+  sh.closePath()
+  return new THREE.ExtrudeGeometry(sh, { depth: 0.045, bevelEnabled: false }).translate(0, 0, -0.0225)
+})()
 function Waymark({ broken }: { broken?: boolean }) {
   return (
     <>
@@ -458,8 +466,8 @@ function Waymark({ broken }: { broken?: boolean }) {
           <boxGeometry args={[0.42, 0.16, 0.04]} />
           <meshLambertMaterial color="#f2f2ee" />
         </mesh>
-        <mesh position={[0.27, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
-          <coneGeometry args={[0.14, 0.2, 3]} />
+        {/* a flat arrowhead in the board's plane: a 3-sided cone read as pointing elsewhere from other angles */}
+        <mesh position={[0.21, 0, 0]} geometry={ARROW_HEAD}>
           <meshLambertMaterial color="#c8202a" />
         </mesh>
         <mesh position={[0, 0, 0.022]}>

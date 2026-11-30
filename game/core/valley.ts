@@ -85,6 +85,96 @@ function findLandmarks(field: HeightField, map: Terrain): Landmark[] {
   return out
 }
 
+/**
+ * The easiest walking line from `from` to `to` (Dijkstra on the map grid): steep ground costs a lot more than
+ * its length (a trail goes round a hill or zigzags up it rather than straight over), crossing water costs extra;
+ * cliffs, drops, scrub and lakes are not walkable (as in reachable()). Returns grid points from → to, or null.
+ */
+function easiestPath(field: HeightField, map: Terrain, from: Point, to: Point): Point[] | null {
+  const n = map.segments + 1
+  const cell = map.size / map.segments
+  const half = map.size / 2
+  const idx = (p: Point) => Math.round((p.z + half) / cell) * n + Math.round((p.x + half) / cell)
+  const toX = (k: number) => k * cell - half
+  const start = idx(from)
+  const goal = idx(to)
+  const cost = new Float32Array(n * n).fill(Infinity)
+  const prev = new Int32Array(n * n).fill(-1)
+  const done = new Uint8Array(n * n)
+  // binary heap of [cost, index]
+  const hc: number[] = []
+  const hi: number[] = []
+  const push = (c: number, i: number) => {
+    let k = hc.length
+    hc.push(c)
+    hi.push(i)
+    while (k > 0) {
+      const p = (k - 1) >> 1
+      if (hc[p] <= hc[k]) break
+      ;[hc[p], hc[k]] = [hc[k], hc[p]]
+      ;[hi[p], hi[k]] = [hi[k], hi[p]]
+      k = p
+    }
+  }
+  const pop = () => {
+    const i = hi[0]
+    const lc = hc.pop()!
+    const li = hi.pop()!
+    if (hc.length) {
+      hc[0] = lc
+      hi[0] = li
+      let k = 0
+      for (;;) {
+        const l = 2 * k + 1
+        const r = l + 1
+        let m = k
+        if (l < hc.length && hc[l] < hc[m]) m = l
+        if (r < hc.length && hc[r] < hc[m]) m = r
+        if (m === k) break
+        ;[hc[m], hc[k]] = [hc[k], hc[m]]
+        ;[hi[m], hi[k]] = [hi[k], hi[m]]
+        k = m
+      }
+    }
+    return i
+  }
+  cost[start] = 0
+  push(0, start)
+  while (hc.length) {
+    const i = pop()
+    if (done[i]) continue
+    done[i] = 1
+    if (i === goal) break
+    const ix = i % n
+    const iz = (i - ix) / n
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const jx = ix + dx
+        const jz = iz + dz
+        if ((!dx && !dz) || jx < 1 || jz < 1 || jx >= n - 1 || jz >= n - 1) continue
+        const j = jz * n + jx
+        if (done[j]) continue
+        const len = cell * Math.hypot(dx, dz)
+        const grade = (map.heights[j] - map.heights[i]) / len
+        const x = toX(jx)
+        const z = toX(jz)
+        if (grade > MAX_UPHILL || grade < -MAX_DOWNHILL || field.scrub(x, z) || field.lake(x, z) > map.heights[j]) continue
+        const wet = field.water(x, z) > map.heights[j] ? 60 : 0
+        const c = cost[i] + len * (1 + 40 * grade * grade) + wet
+        if (c < cost[j]) {
+          cost[j] = c
+          prev[j] = i
+          push(c, j)
+        }
+      }
+    }
+  }
+  if (!done[goal]) return null
+  const out: Point[] = []
+  for (let i = goal; i >= 0; i = prev[i]) out.push({ x: toX(i % n), z: toX(Math.floor(i / n)) })
+  return out.reverse()
+}
+
 export const MAX_UPHILL = 0.85 // rise/run (~40°): steeper = cliff
 export const MAX_DOWNHILL = 1.1
 
@@ -159,18 +249,6 @@ function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
   const ux = goal.x / gl
   const uz = goal.z / gl
   const rng = makeRng(seed, 'trail')
-  const toPoint = (i: number) => ({ x: (i % n) * cell - half, z: Math.floor(i / n) * cell - half })
-  // shortest walkable way from `from` to `to` (one search from `to`, traced back from `from`)
-  const leg = (from: Point, to: Point, par?: Int32Array): Point[] => {
-    let parent = par
-    if (!parent) {
-      parent = new Int32Array(n * n).fill(-1)
-      reachable(s.field, s.map, to, parent)
-    }
-    const out: Point[] = []
-    for (let i = s.index(from.x, from.z); i >= 0 && out.length < n * n; i = parent[i]) out.push(toPoint(i))
-    return out
-  }
   // one search from the goal: which entry points and bends can reach it at all
   const parent = new Int32Array(n * n).fill(-1)
   const ok = reachable(s.field, s.map, { x: goal.x, z: goal.z }, parent)
@@ -180,8 +258,8 @@ function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
     const ex = Math.max(-half + 120, Math.min(half - 120, -ux * (half - 150) - uz * side))
     const ez = Math.max(-half + 120, Math.min(half - 120, -uz * (half - 150) + ux * side))
     if (!ok[s.index(ex, ez)]) continue
-    // a real trail wanders: it swings from side to side around the straight line (bends 120–260 m off it),
-    // following whatever ground lets it through between the bends
+    // a real trail wanders: it swings from side to side around the straight line (bends 70–190 m off it),
+    // and between the bends follows the easiest ground (round the hills, zigzagging up the steep bits)
     const lx = goal.x - ex
     const lz = goal.z - ez
     const ll = Math.hypot(lx, lz) || 1
@@ -189,9 +267,9 @@ function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
     const pz = lx / ll
     for (const phase of [1, -1]) {
       const bends: Point[] = []
-      for (let k = 1; k <= 5; k++) {
-        const t = k / 6
-        let off = phase * (k % 2 ? 1 : -1) * (120 + rng() * 140)
+      for (let k = 1; k <= 8; k++) {
+        const t = k / 9
+        let off = phase * (k % 2 ? 1 : -1) * (70 + rng() * 120)
         for (let tries = 0; tries < 4; tries++, off *= 0.55) {
           const b = { x: ex + lx * t + px * off, z: ez + lz * t + pz * off }
           if (Math.abs(b.x) < half - 60 && Math.abs(b.z) < half - 60 && ok[s.index(b.x, b.z)]) {
@@ -202,11 +280,14 @@ function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
       }
       const stops = [{ x: ex, z: ez }, ...bends]
       const path: Point[] = []
-      for (let k = 0; k < stops.length; k++) {
+      let broken = false
+      for (let k = 0; k < stops.length && !broken; k++) {
         const to = k + 1 < stops.length ? stops[k + 1] : { x: goal.x, z: goal.z }
-        const part = leg(stops[k], to, k + 1 < stops.length ? undefined : parent)
-        path.push(...(k + 1 < stops.length ? part.slice(0, -1) : part))
+        const part = easiestPath(s.field, s.map, stops[k], to)
+        if (!part) broken = true
+        else path.push(...(k + 1 < stops.length ? part.slice(0, -1) : part))
       }
+      if (broken) continue
       let nearest = Infinity
       for (const p of path) nearest = Math.min(nearest, Math.hypot(p.x, p.z))
       // the trail should pass 120–400 m from the start; if none does, keep the closest to that band
@@ -253,7 +334,7 @@ function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
 /** A post every ~70 m along the trail, beside it, its arrow pointing on toward the goal. */
 function waymarks(s: SiteInfo, trail: Point[]): Clue[] {
   const out: Clue[] = []
-  for (let i = 4; i < trail.length - 8; i += 18) {
+  for (let i = 4; i < trail.length - 8; i += 22) { // a post every ~88 m of trail
     const a = trail[i]
     const b = trail[Math.min(trail.length - 1, i + 6)]
     const dx = b.x - a.x
