@@ -191,7 +191,12 @@ Following a bearing on open ground is trivial: hold the heading, walk. Level 2 i
 line is never walkable for long**, and getting back onto it is the game. It also teaches real orienteering,
 without a tutorial.
 
-**The setup.** The compass found in level 1 shows its bezel set to 47°. Level 2 starts at the house's side of
+**Built (first pass):** the boat spot is chosen among the river banks 0.9–1.5 km away so that the straight
+line from the start crosses the most varied obstacles (water, thickets, steep ground, bogs: variety weighs more
+than count); the bezel is that line's bearing (level 2: 63°, line through bogs, eight water crossings, a
+thicket). His traces lie on the line. The HUD compass shows the bezel when you haven't set a bearing of your own.
+
+**The setup.** The compass found in level 1 shows its bezel set to a bearing (the number comes from level 2). Level 2 starts at the house's side of
 the valley, the boat lies ~1.5 km away on that bearing, by the big river. The HUD compass strip now exists (it
 was hidden in level 1) and marks 47°.
 

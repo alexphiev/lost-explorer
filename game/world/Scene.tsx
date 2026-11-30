@@ -182,7 +182,7 @@ function PerfProbe({ target }: { target: React.RefObject<HTMLDivElement | null> 
 }
 
 /** Heading strip at the top of the screen; the red mark is the bearing chosen on the map. */
-function Compass({ strip, bearing }: { strip: React.RefObject<HTMLDivElement | null>; bearing: number | null }) {
+function Compass({ strip, bearing, his = false }: { strip: React.RefObject<HTMLDivElement | null>; bearing: number | null; his?: boolean }) {
   // three turns so the window never runs out while wrapping
   const ticks = useMemo(() => Array.from({ length: 3 * 24 }, (_, i) => i * 15), [])
   return (
@@ -206,7 +206,7 @@ function Compass({ strip, bearing }: { strip: React.RefObject<HTMLDivElement | n
         </div>
         <div className="absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 bg-amber-300/90" />
       </div>
-      {bearing !== null && <div className="mt-0.5 text-center text-[10px] text-white/80 drop-shadow">▲ your bearing {Math.round(bearing)}°</div>}
+      {bearing !== null && <div className="mt-0.5 text-center text-[10px] text-white/80 drop-shadow">▲ {his ? 'his bearing (the bezel)' : 'your bearing'} {Math.round(bearing)}°</div>}
     </div>
   )
 }
@@ -674,7 +674,8 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           <p className="rounded-md border border-amber-200/40 bg-[#3b2a1a]/90 px-5 py-3 font-serif text-base text-amber-50 shadow-lg">Walking into the valley…</p>
         </div>
       )}
-      {valley.compass && <Compass strip={compass} bearing={bearing} />}
+      {/* no bearing of your own set on the map: the compass shows his (the bezel) */}
+      {valley.compass && <Compass strip={compass} bearing={bearing ?? valley.bezel ?? null} his={bearing === null && valley.bezel !== undefined} />}
       {/* performance, for playtests */}
       <div ref={perf} className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs" />
       {nearCamp && camp && (
