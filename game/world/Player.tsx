@@ -678,7 +678,9 @@ export default function Player({
         cU.set(ux * Math.cos(theta), Math.sin(theta), uz * Math.cos(theta))
         cL.set(uz, 0, -ux)
         g.climbPitch = 0.9 * (Math.PI / 2 - theta) // lie along the slope
-        const speed = (1.0 - 0.45 * climbSteep) * speedMul
+        // brisk on easy slabs, slowing down progressively, crawling only near vertical: 45° 1.7, 60° 1.35, 70° 0.9, ≥75° 0.6 m/s
+        const hard = clamp((theta - 0.7) / 0.6, 0, 1)
+        const speed = (1.7 - 1.1 * hard * hard) * speedMul
         // up the slope along the surface, sideways along the contour (left = up × facing)
         const cosT = Math.cos(theta)
         const sinT = Math.sin(theta)
@@ -719,7 +721,7 @@ export default function Player({
         cU.set(0, 1, 0)
         cL.set(-cN.z, 0, cN.x)
         g.climbPitch = 0
-        const speed = (c.tree ? 0.85 : 0.65) * speedMul
+        const speed = (c.tree ? 1.1 : 0.9) * speedMul
         g.angle += (leftRight * speed * dt) / c.r
         g.climbY += upDown * speed * dt
         const feetNow = g.climbY - ROOT_TO_FEET
