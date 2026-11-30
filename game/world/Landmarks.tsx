@@ -3,6 +3,9 @@ import { useEffect, useMemo, useRef } from 'react'
 import { runStore } from '@/game/state/run'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Instance } from '@/game/core/placement'
+import { heightAt, type Terrain } from '@/game/core/terrain'
+import { makeRng } from '@/game/core/rng'
+import type { Line, Traces as TracesData } from '@/game/core/traces'
 import * as THREE from 'three/webgpu'
 import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
@@ -470,6 +473,133 @@ function Waymark() {
         </mesh>
       ))}
       <CylinderCollider args={[0.75, 0.1]} position={[0, 0.75, 0]} />
+    </>
+  )
+}
+
+const STONE_GREYS = ['#8f8a80', '#a29d93', '#7d786f', '#96918a']
+
+/** Dry stones along a line (walls, the ruin): one merged mesh, low-poly blocks following the ground. */
+function stonesAlong(terrain: Terrain, lines: Line[], height: number, seed: string): THREE.BufferGeometry | null {
+  const parts: THREE.BufferGeometry[] = []
+  const rng = makeRng('stones', seed)
+  for (const l of lines) {
+    const len = Math.hypot(l.x1 - l.x0, l.z1 - l.z0)
+    const a = Math.atan2(l.z1 - l.z0, l.x1 - l.x0)
+    for (let d = 0; d < len; d += 0.55) {
+      // gaps where the wall has fallen
+      if (Math.sin(d * 0.21 + len) > 0.85) continue
+      const x = l.x0 + Math.cos(a) * d
+      const z = l.z0 + Math.sin(a) * d
+      const y = heightAt(terrain, x, z)
+      const rows = Math.max(1, Math.round(height / 0.3 - rng() * 1.2))
+      for (let r = 0; r < rows; r++) {
+        const g = new THREE.BoxGeometry(0.5 + rng() * 0.25, 0.26 + rng() * 0.1, 0.45 + rng() * 0.15)
+        g.rotateY(-a + (rng() - 0.5) * 0.4)
+        g.translate(x + (rng() - 0.5) * 0.1, y + 0.13 + r * 0.29, z + (rng() - 0.5) * 0.1)
+        const c = new THREE.Color(STONE_GREYS[Math.floor(rng() * STONE_GREYS.length)])
+        const col = new Float32Array(g.attributes.position.count * 3)
+        for (let i = 0; i < col.length; i += 3) col.set([c.r, c.g, c.b], i)
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+        g.deleteAttribute('uv')
+        parts.push(g.toNonIndexed())
+      }
+    }
+  }
+  if (!parts.length) return null
+  const geo = mergeGeometries(parts)
+  geo.computeVertexNormals()
+  return geo
+}
+
+/** Walls, fences, a ruined hut and woodpiles: people lived and worked here once. */
+export function Traces({ traces, terrain }: { traces: TracesData; terrain: Terrain }) {
+  const geo = useMemo(() => {
+    const lines: Line[] = [...traces.walls]
+    // the ruin: four low walls, a doorway, one side mostly fallen
+    for (const r of traces.ruins) {
+      const c = Math.cos(r.rotation)
+      const s = Math.sin(r.rotation)
+      const p = (u: number, v: number) => ({ x: r.x + u * c - v * s, z: r.z + u * s + v * c })
+      const k = [p(-2.6, -2), p(2.6, -2), p(2.6, 2), p(-2.6, 2)]
+      lines.push({ x0: k[0].x, z0: k[0].z, x1: k[1].x, z1: k[1].z })
+      lines.push({ x0: k[1].x, z0: k[1].z, x1: k[2].x, z1: k[2].z })
+      const door = p(-0.4, 2)
+      lines.push({ x0: k[2].x, z0: k[2].z, x1: door.x, z1: door.z })
+      lines.push({ x0: k[3].x, z0: k[3].z, x1: k[0].x, z1: k[0].z })
+    }
+    return stonesAlong(terrain, lines, 0.8, 'walls')
+  }, [traces, terrain])
+  useEffect(() => () => geo?.dispose(), [geo])
+  return (
+    <>
+      {geo && (
+        <mesh geometry={geo} castShadow receiveShadow>
+          <meshLambertMaterial vertexColors flatShading />
+        </mesh>
+      )}
+      <RigidBody type="fixed" colliders={false}>
+        {traces.walls.map((l, i) => {
+          const len = Math.hypot(l.x1 - l.x0, l.z1 - l.z0)
+          const mx = (l.x0 + l.x1) / 2
+          const mz = (l.z0 + l.z1) / 2
+          return <CuboidCollider key={i} args={[len / 2, 0.5, 0.3]} position={[mx, heightAt(terrain, mx, mz) + 0.3, mz]} rotation={[0, -Math.atan2(l.z1 - l.z0, l.x1 - l.x0), 0]} />
+        })}
+      </RigidBody>
+      {traces.fences.map((l, i) => (
+        <Fence key={i} line={l} terrain={terrain} />
+      ))}
+      {traces.woodpiles.map((w, i) => (
+        <group key={i} position={[w.x, w.y, w.z]} rotation={[0, w.rotation, 0]}>
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => {
+            const row = k < 4 ? 0 : k < 7 ? 1 : 2
+            const col = row === 0 ? k : row === 1 ? k - 4 : k - 7
+            return (
+              <mesh key={k} position={[0, 0.17 + row * 0.3, (col - (row === 0 ? 1.5 : row === 1 ? 1 : 0.5)) * 0.32]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                <cylinderGeometry args={[0.15, 0.15, 2, 6]} />
+                <meshLambertMaterial color={k % 3 ? '#7a5a3a' : '#8a6a46'} flatShading />
+              </mesh>
+            )
+          })}
+          <CuboidCollider args={[1, 0.5, 0.7]} position={[0, 0.5, 0]} />
+        </group>
+      ))}
+    </>
+  )
+}
+
+function Fence({ line, terrain }: { line: Line; terrain: Terrain }) {
+  const len = Math.hypot(line.x1 - line.x0, line.z1 - line.z0)
+  const a = Math.atan2(line.z1 - line.z0, line.x1 - line.x0)
+  const posts = Math.floor(len / 2.6)
+  return (
+    <>
+      {Array.from({ length: posts + 1 }, (_, k) => {
+        const x = line.x0 + Math.cos(a) * k * 2.6
+        const z = line.z0 + Math.sin(a) * k * 2.6
+        const y = heightAt(terrain, x, z)
+        const lean = Math.sin(k * 1.7) * 0.12
+        return (
+          <group key={k} position={[x, y, z]} rotation={[0, -a, lean]}>
+            <mesh position={[0, 0.55, 0]} castShadow>
+              <boxGeometry args={[0.1, 1.1, 0.1]} />
+              <meshLambertMaterial color="#6e5a44" />
+            </mesh>
+            {k < posts && Math.sin(k * 2.3) > -0.6 && (
+              <>
+                <mesh position={[1.3, 0.8, 0]}>
+                  <boxGeometry args={[2.6, 0.06, 0.04]} />
+                  <meshLambertMaterial color="#7d6850" />
+                </mesh>
+                <mesh position={[1.3, 0.45, 0]}>
+                  <boxGeometry args={[2.6, 0.06, 0.04]} />
+                  <meshLambertMaterial color="#7d6850" />
+                </mesh>
+              </>
+            )}
+          </group>
+        )
+      })}
     </>
   )
 }
