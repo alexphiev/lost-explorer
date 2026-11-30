@@ -91,15 +91,28 @@ Missed items show as silhouettes: you know something was there, not where. Optio
 
 Level 6 arrival: a cabin of logs and branches, a vegetable patch, smoke, a water barrel, tools hung neatly.
 He is there. A short, quiet exchange (a few lines each, no choice tree). He is well, thin, calm. He won't come
-back. Volume 1 ends on you leaving alone, or staying the night (see §7.8).
+back. Then the one decision of volume 1 (§12): **do you give him away or not**.
 
 ---
 
 ## 7. Review: ideas to make it sharper
 
-Read back, the draft is coherent but **passive**: the player collects traces and reaches places. These ideas
-give the brother agency, give the player choices, and turn existing mechanics into story. Ranked by impact for
-the effort.
+Read back, the first draft was coherent but **passive**: the player collects traces and reaches places. These
+ideas give the brother agency, give the player choices, and turn existing mechanics into story.
+
+**Status after review with the author** (adopted ✅, to explore 🔍, parked ⏸):
+| # | Idea | Status | Detailed in |
+|---|---|---|---|
+| 7.1 | The compass is set to a bearing | ✅ | §8 (level 2) |
+| 7.2 | He covers his tracks | ✅ must be fair, never frustrating | §11 |
+| 7.3 | Freshness as the progress bar | ✅ | §2 |
+| — | Wolves at night: a real danger besides the search | ✅ new | §9 |
+| — | Animated animals, for life and as clues | ✅ new | §10 |
+| 7.4 | His dog | 🔍 open, decide once animals exist | §10.4 |
+| 7.5 + 7.8 | Give him away or not | ✅ the ending's choice | §12 |
+| 7.6 | The photo's spot found again in level 6 | ✅ | |
+| 7.7 | The lantern left on for you | ✅ | |
+| 7.9 | The season turns | ⏸ | |
 
 ### 7.1 The compass is set to a bearing ⭐
 When you pick up his compass in level 1, its rotating bezel is **set to a bearing**: 47°. Nothing says what it
@@ -163,10 +176,156 @@ first yellow birches in 4, frost at dawn in 6. Adds stakes (he means to winter u
 - Night levels lit only by your torch (after level 3).
 - A cabin interior you can walk into at the end, every object in it telling something.
 
-## 8. What to build first (proposal)
+## 8. Level 2: following a bearing for real
 
-1. Level 1 arrival becomes the abandoned house (new goal kind `house`), with the message and the compass. The
-   compass HUD strip is hidden in level 1 and given at its end.
+Following a bearing on open ground is trivial: hold the heading, walk. Level 2 is built so that **the straight
+line is never walkable for long**, and getting back onto it is the game. It also teaches real orienteering,
+without a tutorial.
+
+**The setup.** The compass found in level 1 shows its bezel set to 47°. Level 2 starts at the house's side of
+the valley, the boat lies ~1.5 km away on that bearing, by the big river. The HUD compass strip now exists (it
+was hidden in level 1) and marks 47°.
+
+**Obstacles across the line** (each forces a detour, then a way back to the bearing):
+| Obstacle | What it asks | Technique it teaches |
+|---|---|---|
+| **Ravine** with a stream at the bottom | go round: find where it narrows, or climb down and up (rope not yet owned) | *detour and return*: count your paces or pick a landmark across, rejoin the line behind it |
+| **Cliff band** on a slope | traverse to a gully, climb or scramble | *aim off*: aim to one side on purpose so you know which way to turn when you hit the river |
+| **Fast river** (strong current, cold) | find a ford: where it widens and riffles; swimming drifts you downstream | *handrail*: follow the bank to the ford, then back up the other side |
+| **Dense thicket / windthrow** (fallen trees, thorns) | slow, tiring (energy), or a long way round | choose: cost in energy vs. cost in time |
+| **Bog** (lowland level) | ground that slows and chills, pools to avoid | read the vegetation: reeds and cotton grass = wet |
+| **Lake** on the line | go round left or right | *back-bearing*: look back at the bearing's reverse to check you are on line again |
+| **Dusk then night** (level starts 19:00 ×4) | visibility drops, the compass becomes the only reference | trust the needle, not the eyes |
+
+**Fair design**
+- Every obstacle is **visible before you hit it** (from a rise, through trees) so a detour is a choice, not a
+  punishment.
+- One **landmark on the line** after each obstacle (a lone pine, a big rock with a fisherman's cairn) to confirm
+  you are back on it.
+- The boat is **on the river**: missing the bearing by 100 m still brings you to the river, and the bank leads
+  to it (the "catching feature" of orienteering). Aiming off is rewarded.
+- His traces sit **on the line**, not beside it: the bait tin, then fireflies over the bank where he launched.
+
+**Other levels can reuse it**: a bearing given by an object (a knot on the rope at a length = a distance; the
+torch's last batteries dated = how many hours ahead he is).
+
+## 9. Wolves
+
+A real danger other than the cold and the falls. They make nights tense, give the fire steel and the torch a
+purpose, and they say something about him: **he avoids them too**, and his choices of route show it.
+
+### 9.1 Realism first
+Wild wolves very rarely attack people; they avoid them. The game stays plausible: a **hungry pack late in the
+season**, curious, then bolder in the dark if you look weak (alone, hurt, running, no fire). They test you before
+they come close. Never a horde, never a monster: 3–5 animals.
+
+### 9.2 Escalation (each step readable, each with a way out)
+| Step | What you notice | Distance | What works |
+|---|---|---|---|
+| 1. Heard | howls at dusk, from a direction (stereo) | far | knowing where they are: stay away, change route, make camp early |
+| 2. Followed | a shape crossing the trail behind you; twigs snapping; birds startled | 50–100 m | keep walking, **don't run**; head for open or rocky ground, water |
+| 3. Circling | eyes reflecting your torch / fire; low growls; they keep pace on both sides | 15–40 m | stand tall and face them, **shout** (key), light, fire; back to a rock or tree |
+| 4. Bluff charge | one rushes in and stops short | 5 m | hold your ground (don't turn and run): they break off |
+| 5. Attack | only if you run, are hurt and alone, without light | contact | injury (big health loss), never instant death; climb a tree or rock, they wait below until dawn or until you make fire |
+
+### 9.3 What keeps them away
+- **Fire** at a camp (needs the fire steel, level 1 side quest): they won't come inside its light.
+- **Light**: the torch (level 3 object) pushes them back while pointed at them; its battery runs down.
+- **Height**: climb a rock or a tree (existing climbing); they can't follow.
+- **Water**: crossing a river or wading a stretch breaks your scent; they lose you.
+- **Noise and posture**: shout, stand still, face them. Running triggers the chase (predator instinct).
+- **Wind**: they smell you from downwind. A wind indicator (grass and leaves bending already exist) tells you
+  where they will come from.
+- **Daylight**: they withdraw at dawn.
+
+### 9.4 Wolves as a clue to the brother
+- His old camps have **big fire rings** and are on rocks or by water: he knew about them.
+- His route **goes round their territory** (marked by scat, scratched ground, a deer carcass). Following his
+  route is safer: the trust between brothers, told through gameplay.
+- In level 5 or 6, **wolf tracks around his camp, then leaving**: he drove them off the night before (fresh).
+- After he misled you once (§11), the wolves are the reason you start trusting his route again.
+
+### 9.5 Where
+- Level 2: howls at dusk only (step 1). Introduction, no encounter.
+- Level 3: tracks and scat in the scree; a carcass. Step 2 if you are out late.
+- Level 5 (night, lakes): full escalation possible. Fire and torch matter.
+- Level 6 (before dawn): the last stretch with them behind you; dawn ends it, his cabin's smoke appears.
+
+### 9.6 Gameplay needs (to design in detail before building)
+Pack AI (wander, follow by scent and wind, circle, charge, flee from fire/light/height), a "fear" value per wolf
+vs. a "boldness" value of the pack (rises with night, your injuries, your running; falls with fire, light, noise,
+height). Sound is half of it (howls, growls, steps) and must carry direction. A shout key. A way to see the
+wind. Tests: a player who knows nothing must survive a first encounter by doing the intuitive things (don't run,
+climb, make light).
+
+## 10. Animals
+
+Animated animals make the world alive and carry information without text.
+
+### 10.1 Cast
+| Animal | Where / when | Behaviour | What it tells |
+|---|---|---|---|
+| Red deer | forest edges, dawn and dusk | grazes, raises its head, bolts at 60 m | a fleeing herd = something coming (wolves) |
+| Chamois / ibex | scree and cliffs | still on ledges, bounds away | a passable line up a rock face |
+| Marmot | alpine meadows | whistles and dives into its burrow | you were seen; nothing more |
+| Hare | meadows | zigzag sprint | life, and the dog's distraction (§10.4) |
+| Birds (jay, crows) | woods | take off in alarm | someone passed here recently (the brother, or wolves) |
+| Golden eagle | over ridges | circles | a summit / carcass nearby |
+| Trout | pools | dart away | food (side quest) |
+| Fireflies (exist) | water at night | drift | his landing spot (level 2) |
+| Wolves | §9 | | |
+
+### 10.2 Tech (low-poly, like the explorer)
+Same approach as the player: a few boxes and wedges per animal, **procedural animation** (gait cycles, head and
+tail motion computed in code, `game/world/poses.ts` style), no imported rigs. Each species: idle, walk, run,
+alarm. Spawned near the player by ecotope and hour (like ground cover), despawned far away. Cheap: a handful at
+a time.
+
+### 10.3 Order
+Deer and birds first (most life for the effort, and they work as wolf warnings), then wolves, then the rest.
+
+### 10.4 The dog (open)
+**For**: an emotional anchor with no text; a living clue (sniffs his scent, runs ahead); a wolf alarm (growls
+before you hear them); the ending lands harder (the dog chooses to stay with him). **Against**: a companion AI
+that must never get stuck or annoy; it competes with the solitude of the game. **Decide** after deer and wolves
+exist: if the animal tech feels good, try the dog in level 3.
+
+## 11. Misleading traces, fairly
+
+He wants not to be followed, so from level 3 on some traces are staged. Rules so it is clever, not unfair:
+1. **Taught first.** The first fake is obvious once found: in level 3, boot prints end on a slab, and right
+   there, a clean set goes back the other way. The journal says it plainly: *"He walked back in his own steps.
+   He knows someone follows."* From then on, the player knows it can happen.
+2. **Always a tell.** A staged trace has a physical tell the attentive player can read: a fake fire has no ash
+   under the stones; prints walked backwards are deeper at the heel and spaced short; a turned GR arrow has
+   fresh scratches on the post; a kicked cairn has stones without lichen on their tops.
+3. **Never a dead end.** A wrong trace leads somewhere bounded (a dead-end gully, a lake shore) with a way to
+   see the real route from there. It costs a few minutes, never the level.
+4. **Never two in a row.** After a fake, the next trace is true.
+5. **His reasons show.** Late in the game the fakes stop: near the wolves' territory he stops hiding his route
+   (he wants you safe, §9.4). The player notices the change of heart without a word.
+6. **Level 1's broken arrow**, in hindsight: it was him. The arrow lies in the grass with clean cut marks
+   (a new tell, readable on a second playthrough).
+
+## 12. The ending's choice: give him away or not
+
+Two moments, one decision:
+- **Level 4, the forester's cabin radio.** Mountain rescue is still calling for him ("…missing since the 12th…").
+  You can answer and give his last known position, or switch it off. No immediate consequence shown.
+- **Level 6, his cabin.** If you answered the radio, a helicopter is heard over the valley as you arrive: he
+  understands. If you didn't, it's quiet. Either way he stays; what changes is **how you leave each other**
+  (his last line, and whether he lets you stay the night by the fire: needs the fire steel).
+- **The compass**: you can give it back or keep it. Volume 2 remembers both choices (rescuers looking for him or
+  not; you go home with or without a compass).
+
+No morality meter, no lecture: one radio, one gesture.
+
+## 13. What to build first (proposal)
+
+1. Level 1 arrival becomes the abandoned house (goal kind `house`), the message and the compass; the compass
+   strip hidden in level 1, given at its end.
 2. The ruin and its fire steel; fire at camps only with the fire steel.
 3. The end-of-level completion screen.
-4. Then 7.1 (compass bearing) and 7.3 (freshness) while laying out level 2.
+4. Level 2 laid out on the 47° bearing with its obstacles (§8), and the freshness props (§7.3).
+5. Animals: deer and birds (§10.3).
+6. Wolves: detailed gameplay design doc, then build (§9.6).
