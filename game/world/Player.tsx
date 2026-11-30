@@ -1255,7 +1255,8 @@ export default function Player({
       const chest = 1 + Math.sin(g.breath) * (0.008 + 0.025 * g.exertion)
       torso.current.scale.set(chest, 1 + (chest - 1) * 0.5, chest)
     }
-    if (scarfTail.current) scarfTail.current.rotation.x = clamp(g.amp, 0, 1) * 0.7 + Math.sin(time * 6 + g.phase * 6) * 0.12 * (0.3 + g.amp)
+    // flutters back, never forward into the pack
+    if (scarfTail.current) scarfTail.current.rotation.x = Math.max(0.08, clamp(g.amp, 0, 1) * 0.7 + Math.sin(time * 6 + g.phase * 6) * 0.12 * (0.3 + g.amp))
 
     // ================= HUD (direct DOM, only when it changes) =================
     const h = hud.current
@@ -1388,7 +1389,11 @@ export default function Player({
               <Part pos={[0, 0.58, 0]} color={SCARF} rot={[Math.PI / 2, 0, 0]}>
                 <torusGeometry args={[0.15, 0.05, 4, 8]} />
               </Part>
-              <group ref={scarfTail} position={[0, 0.56, -0.17]}>
+              {/* the scarf's end goes over the bedroll and hangs behind the pack (it swung through the pack) */}
+              <Part pos={[0, 0.605, -0.265]} color={SCARF}>
+                <boxGeometry args={[0.09, 0.03, 0.2]} />
+              </Part>
+              <group ref={scarfTail} position={[0, 0.6, -0.365]}>
                 <Part pos={[0, -0.14, 0]} color={SCARF}>
                   <boxGeometry args={[0.09, 0.3, 0.03]} />
                 </Part>
