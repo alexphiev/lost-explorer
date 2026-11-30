@@ -18,6 +18,8 @@ export interface LevelSpec {
   time?: LevelTime
   /** false: no compass yet (level 1: you find his at the end) */
   compass?: boolean
+  /** side quests: what can be found on the way (not needed to finish), by item id */
+  sides?: { id: string; name: string }[]
 }
 
 /**
@@ -62,6 +64,7 @@ export const LEVELS: Level[] = [
       clues: [],
       trail: true,
       compass: false,
+      sides: [{ id: 'firesteel', name: 'Fire steel' }],
       intro: 'You follow the GR, as planned. Find its red and white marks.',
       // a clear morning, no time limit: learn to walk, climb and read the land
       time: { start: 8.5 },
@@ -136,3 +139,14 @@ export const LEVELS: Level[] = [
 ]
 
 export const levelById = (id: number): Level | undefined => LEVELS.find((l) => l.id === id)
+
+/**
+ * End-of-level completion: reaching the end is half of it, side quests 30 %, his traces found (story clues,
+ * not the plain GR posts) 20 %. Lists what was found by name, and only how many were missed (not where).
+ */
+export function completion(spec: LevelSpec, items: string[], traces: { found: boolean; name: string }[], won: boolean) {
+  const sides = (spec.sides ?? []).map((s) => ({ name: s.name, found: items.includes(s.id) }))
+  const ratio = (l: { found: boolean }[]) => (l.length ? l.filter((x) => x.found).length / l.length : 1)
+  const percent = Math.round((won ? 50 : 0) + 30 * ratio(sides) + 20 * ratio(traces))
+  return { sides, traces, percent }
+}

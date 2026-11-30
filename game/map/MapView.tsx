@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useClock, useJourney } from '@/game/state/journey'
 import { HURT, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
-import { levelById, LEVELS } from '@/game/core/levels'
+import { completion, levelById, LEVELS } from '@/game/core/levels'
 import { MAP_SIZE } from '@/game/core/valley'
 import { FOG_UNSEEN, fogAt } from '@/game/core/viewshed'
-import { GOALS } from '@/game/core/goals'
+import { CLUES, GOALS } from '@/game/core/goals'
 import { randomSeed } from '@/game/core/rng'
 import { formatDuration } from '@/game/state/save'
 import { renderEcology, renderMap } from './renderMap'
@@ -287,6 +287,15 @@ export default function MapView() {
   const legend = (Object.keys(MARKER_NAME) as MarkerKind[]).filter((kd) => seenKinds.has(kd) && kd !== 'village')
   if (goalSeen && valley.goal.kind === 'village') legend.push('village')
   const cluesFound = run.found?.length ?? 0
+  // the level's score: his traces are the story clues (not the plain GR posts)
+  const done = lv
+    ? completion(
+        lv.spec,
+        run.items ?? [],
+        valley.clues.flatMap((c, i) => (c.kind !== 'waymark' || c.broken ? [{ name: c.broken ? 'Cut trail post' : CLUES[c.kind].name, found: run.found?.includes(i) ?? false }] : [])),
+        run.status === 'won',
+      )
+    : null
   const record = result && (!result.previous || result.time.seconds < result.previous.seconds)
 
   return (
@@ -432,6 +441,29 @@ export default function MapView() {
                 </div>
                 {goal.reply && <p className="font-serif text-lg font-bold">{goal.reply}</p>}
                 {goal.reward && <p className="mt-2 text-sm">You take: <b>{goal.reward}</b></p>}
+              </div>
+            )}
+            {done && run.status === 'won' && (
+              // what you found by name; what you missed only as a count (something was there, not where)
+              <div className="mb-4 rounded bg-[#3b2a1a]/10 p-3 text-left text-sm">
+                {[
+                  ['Side quests', done.sides],
+                  ['His traces', done.traces],
+                ].map(([label, list]) => {
+                  const l = list as { name: string; found: boolean }[]
+                  if (!l.length) return null
+                  const missed = l.filter((x) => !x.found).length
+                  return (
+                    <div key={label as string} className="mb-1">
+                      <span className="text-xs uppercase opacity-60">{label as string} </span>
+                      {l.filter((x) => x.found).map((x, i) => (
+                        <span key={i} className="mr-2">▣ {x.name}</span>
+                      ))}
+                      {missed > 0 && <span className="opacity-60">▢ {missed} missed</span>}
+                    </div>
+                  )
+                })}
+                <div className="mt-2 text-center text-2xl font-bold">{done.percent} %</div>
               </div>
             )}
             <div className="mb-4 grid grid-cols-3 gap-2 text-sm">
