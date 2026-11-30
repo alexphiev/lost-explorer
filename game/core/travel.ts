@@ -6,22 +6,25 @@ import { createFog, revealAround, revealViewshed } from './viewshed'
 import { CLUES, GOALS, type ClueKind } from './goals'
 
 /** Game hours since the level started. */
-export const hoursUsed = (s: { day: number; hour: number; start: number }) => (s.day - 1) * 24 + s.hour - s.start
+export const hoursUsed = (s: { day: number; hour: number; start: number; rested?: number }) => (s.day - 1) * 24 + s.hour - s.start - (s.rested ?? 0)
 /** Game hours the level allows (Infinity: no time limit). */
 export const limitHours = (s: { scale: number; limitMin?: number }) => (s.limitMin ? (s.limitMin * 60 * s.scale) / 3600 : Infinity)
 /** Real minutes left before the level is lost, or null with no limit. */
-export const minutesLeft = (s: { day: number; hour: number; start: number; scale: number; limitMin?: number }, extraGameHours = 0) =>
+export const minutesLeft = (s: { day: number; hour: number; start: number; rested?: number; scale: number; limitMin?: number }, extraGameHours = 0) =>
   s.limitMin ? Math.max(0, s.limitMin - ((hoursUsed(s) + extraGameHours) * 60) / s.scale) : null
 /**
- * Survival rates per real minute (time runs in real time, so these no longer depend on the clock's speed).
- * Effort: energy per real minute and per unit of work (idle 1.5, walk 4, run 10, swim 10, climb 14): walking
- * ~1.8/min, so a 40-minute level on foot takes ~70 energy; running, swimming and climbing cost 2.5–3.5× more.
+ * Energy works like stamina: effort drains it fast, walking and standing still give it back, but only up to the
+ * reserve. The reserve wears down slowly (a share of every effort, plus hunger) and only rest at a camp or food
+ * restores it. Rates per real minute; negative = recovery.
  */
-export const EFFORT_PER_MIN = 0.45
+export const STAMINA = { idle: -8, walk: -3, run: 14, uphill: 12 /* per m/s of climb on foot */, climb: 16, swim: 10 }
+export const RESERVE_WEAR = 0.2 // share of the energy spent by effort that the reserve loses too
+export const RESERVE_HUNGER_PER_MIN = 0.3
+/** A rest at the camp: one game hour (it doesn't count against the level's time limit) for this much energy. */
+export const REST_ENERGY = 30
+export const BERRY_RESERVE = 15
 export const NIGHT_COLD_PER_MIN = 0.6 // energy, away from a camp fire in the dark
 export const STARVING_PER_MIN = 6 // health, once energy is empty
-/** A rest at the camp: real-time minutes it costs on the clock, and what it gives back. */
-export const REST_MIN = 3
 export const DAY_START = 7 // hour the sun rises
 export const NIGHTFALL = 20 // hour walking stops
 const CHUNK_HOURS = 2
@@ -125,6 +128,10 @@ export interface RunState {
   lightSeen?: boolean
   /** the camp you set up (world position), until you pack it up */
   camp?: Camp | null
+  /** 0..100: how high energy can come back without rest (stamina ceiling); worn by effort and hunger */
+  reserve?: number
+  /** game hours spent resting at camps: they move the clock but don't count against the time limit */
+  rested?: number
   /** the level's clock (see LevelTime): start hour, game seconds per real second, real-minute limit */
   start: number
   scale: number
@@ -166,25 +173,26 @@ export function makeCamp(s: RunState, camp: Camp, verdict: string): RunState {
 }
 
 /**
- * Rest at the camp: a short break (REST_MIN real minutes on the clock). Recovery scales with the camp's quality;
- * resting in the dark on a cold spot gains little.
+ * Rest at the camp for an hour: +REST_ENERGY to energy and to the reserve (a cold, bad spot gives less).
+ * The clock moves on an hour (the light changes) but the time limit doesn't count it.
  */
 export function campRest(s: RunState): RunState {
   const c = s.camp
   if (!c || s.status !== 'playing') return s
-  const hours = (REST_MIN * 60 * s.scale) / 3600
-  const k = 0.3 + 0.7 * c.quality
-  const cold = isNight(s.hour) && !c.fire ? 0.5 : 1
-  const energy = Math.min(100, s.energy + 25 * k * cold)
-  const health = Math.min(100, s.health + 8 * k * cold)
-  const message = `You rest a while${c.fire ? ' by the fire' : ''}. +${Math.round(25 * k * cold)} energy.`
+  const hours = 1
+  const k = (0.7 + 0.3 * c.quality) * (isNight(s.hour) && !c.fire ? 0.6 : 1)
+  const gain = Math.round(REST_ENERGY * k)
+  const reserve = Math.min(100, (s.reserve ?? 100) + gain)
+  const energy = Math.min(reserve, s.energy + gain)
+  const health = Math.min(100, s.health + 8 * k)
+  const message = `You rest for an hour${c.fire ? ' by the fire' : ''}. +${gain} energy.`
   let hour = s.hour + hours
   let day = s.day
   while (hour >= 24) {
     hour -= 24
     day++
   }
-  return checkEnd({ ...s, hour, day, energy, health, log: [...s.log, { kind: 'rest', message }] })
+  return checkEnd({ ...s, hour, day, energy, reserve, health, rested: (s.rested ?? 0) + hours, log: [...s.log, { kind: 'rest', message }] })
 }
 
 function withStop(s: RunState, stop: Stop): { state: RunState; stop: Stop } {
@@ -265,6 +273,8 @@ export function newRun(v: Valley): RunState {
     limitMin: t.limitMin,
     end: t.end,
     energy: 100,
+    reserve: 100,
+    rested: 0,
     health: 100,
     x: v.start.x,
     z: v.start.z,

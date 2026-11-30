@@ -12,7 +12,7 @@ import { heightAt, sampleWorld } from '@/game/core/terrain'
 import { buildEcoGrid, placeFlora } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
 import { anchorIn, placeScrub, placeBerries, placeDecor, placeGround, placeVillage, safeSpawn } from '@/game/core/placement'
-import { BERRY_ENERGY, DAY_START, formatHour, HURT, hoursUsed, limitHours, minutesLeft, NIGHT_COLD_PER_MIN, NIGHTFALL, STARVING_PER_MIN } from '@/game/core/travel'
+import { BERRY_ENERGY, DAY_START, formatHour, HURT, hoursUsed, limitHours, minutesLeft, NIGHT_COLD_PER_MIN, NIGHTFALL, RESERVE_HUNGER_PER_MIN, STARVING_PER_MIN } from '@/game/core/travel'
 
 /** metres: within this of your camp you are "at camp" (rest, sleep, the fire's warmth) */
 const CAMP_NEAR = 12
@@ -92,8 +92,8 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const hud = useRef<PlayerHud>({ prompt: null, grip: null, gripBox: null, warmth: null, warmthBox: null })
   // one visit = from entering (or coming back from the map) to leaving. Energy, health and hour when it started:
   // cold water (runStore.coldLoss) and falls (runStore.injury) eat into them, applied when you leave.
-  const [visit, setVisit] = useState(() => ({ enteredAt: performance.now(), energy: run?.energy ?? 100, health: run?.health ?? 100, hour: run?.hour ?? 12, day: run?.day ?? 1 }))
-  const { enteredAt, energy: startEnergy, health: startHealth } = visit
+  const [visit, setVisit] = useState(() => ({ enteredAt: performance.now(), energy: run?.energy ?? 100, reserve: run?.reserve ?? 100, health: run?.health ?? 100, hour: run?.hour ?? 12, day: run?.day ?? 1 }))
+  const { enteredAt, energy: startEnergy, reserve: startReserve, health: startHealth } = visit
   // the level's clock (fixed for the run): game seconds per real second
   const scale = run?.scale ?? 1
   const clock = useMemo(() => ({ start: run?.start ?? 10, scale, limitMin: run?.limitMin }), [run?.start, scale, run?.limitMin])
@@ -101,7 +101,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   useEffect(() => {
     if (active && !wasActive.current) {
       const r = useJourney.getState().run
-      setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
+      setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, reserve: r?.reserve ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
       setElapsed(0)
     }
     wasActive.current = active
@@ -111,6 +111,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     runStore.getState().coldLoss = 0
     runStore.getState().injury = 0
     runStore.getState().fatigue = 0
+    runStore.getState().reserveLoss = 0
     runStore.getState().sceneEnteredAt = enteredAt
     return () => {
       runStore.getState().sceneEnteredAt = 0
@@ -220,7 +221,9 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       const c = useJourney.getState().run?.camp
       const atCamp = c ? Math.hypot(c.x - p.x, c.z - p.z) < CAMP_NEAR : false
       if (dark) r.coldLoss += NIGHT_COLD_PER_MIN * mins * (atCamp ? (c!.fire ? 0 : 0.5) : 1)
-      if (visit.energy - r.coldLoss - r.fatigue <= 0) r.injury += STARVING_PER_MIN * mins
+      // hunger wears the reserve; once it is empty (not just out of breath), health goes
+      r.reserveLoss += RESERVE_HUNGER_PER_MIN * mins
+      if (visit.reserve - r.reserveLoss - r.coldLoss <= 0) r.injury += STARVING_PER_MIN * mins
       // the end: collapse, or out of time
       const used = hoursUsed({ day: visit.day, hour: visit.hour, start: clock.start }) + (secs * scale) / 3600
       if (visit.health - r.injury <= 0 || used >= limitHours(clock)) return leaveScene(p.x, p.z, secs, false)
@@ -275,7 +278,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const [nearCamp, setNearCamp] = useState(false)
   const restartVisit = useCallback(() => {
     const r = useJourney.getState().run
-    setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
+    setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, reserve: r?.reserve ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
     setElapsed(0)
   }, [])
   useEffect(() => {
@@ -428,7 +431,8 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const hour = startHour + (elapsed * scale) / 3600
   const left = minutesLeft({ day: visit.day, hour: visit.hour, ...clock }, (elapsed * scale) / 3600)
   const live = runStore.getState()
-  const liveEnergy = startEnergy - live.coldLoss - live.fatigue
+  const liveReserve = Math.min(100, startReserve - live.reserveLoss - live.coldLoss)
+  const liveEnergy = Math.min(liveReserve, startEnergy - live.coldLoss - live.fatigue)
   const liveHealth = startHealth - live.injury
   const t = world.terrain
 
@@ -476,6 +480,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
               groundAt={groundAt}
               streamAt={streamAt}
               energy={startEnergy}
+              reserve={startReserve}
               health={startHealth}
               hazards={hazards}
               hud={hud}
@@ -488,7 +493,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       <Compass strip={compass} bearing={bearing} />
       {nearCamp && camp && (
         <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded bg-black/55 px-3 py-1.5 text-center font-mono text-xs text-white">
-          ⛺ Camp{camp.fire ? ' · 🔥' : ''} · <b>R</b> rest a while · <b>C</b> pack up
+          ⛺ Camp{camp.fire ? ' · 🔥' : ''} · <b>R</b> rest 1 h · <b>C</b> pack up
         </div>
       )}
       {toast && (
@@ -507,7 +512,10 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
             {formatHour(hour % 24)} {hour % 24 >= NIGHTFALL || hour % 24 < DAY_START ? '☾' : '☀'}
             {left !== null && <span className={left < 5 ? 'text-amber-300' : ''}> · {Math.ceil(left)} min left</span>}
             <br />
-            <span className={liveEnergy < 20 ? 'text-amber-300' : ''}>energy {Math.min(100, Math.max(0, Math.round(liveEnergy)))}</span> ·{' '}
+            <span className={liveEnergy < 20 ? 'text-amber-300' : ''} title="energy / what it can come back to without rest">
+              energy {Math.max(0, Math.round(liveEnergy))}
+              <span className="text-white/60">/{Math.max(0, Math.round(liveReserve))}</span>
+            </span> ·{' '}
             <span className={liveHealth < HURT ? 'text-red-400' : ''}>health {Math.max(0, Math.round(liveHealth))}</span>
             {forceWebGL && <span className="ml-2 text-amber-300">(WebGL)</span>}
           </div>

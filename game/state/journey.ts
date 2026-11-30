@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { runStore } from './run'
-import { BERRY_ENERGY, eatBerries, campRest, checkEnd, climb, explore, hoursUsed, limitHours, makeCamp, newRun, observe, type RunState } from '@/game/core/travel'
+import { BERRY_ENERGY, BERRY_RESERVE, eatBerries, campRest, checkEnd, climb, explore, hoursUsed, limitHours, makeCamp, newRun, observe, type RunState } from '@/game/core/travel'
 import { generateValley, type Point, type Valley } from '@/game/core/valley'
 import type { Best, SavedRun } from './save'
 import { levelById } from '@/game/core/levels'
@@ -56,8 +56,10 @@ function settleScene(valley: Valley, run: RunState, center: Point, localX: numbe
   let next = explore(valley, run, center.x + localX, center.z + localZ, hours, canWin)
   // effort and cold spent energy, falls and the cold of the night hurt (all accumulated by the scene)
   const r = runStore.getState()
+  // the cold wears the reserve as well as energy; effort only energy (and a share of the reserve, see Player)
+  const reserve = Math.min(100, Math.max(0, (next.reserve ?? 100) - r.reserveLoss - r.coldLoss))
   const spent = r.coldLoss + r.fatigue
-  if (spent !== 0) next = { ...next, energy: Math.min(100, Math.max(0, next.energy - spent)) }
+  next = { ...next, reserve, energy: Math.min(reserve, Math.max(0, next.energy - spent)) }
   if (r.injury > 0) next = { ...next, health: Math.max(0, next.health - r.injury) }
   return checkEnd(next)
 }
@@ -116,6 +118,7 @@ export const useJourney = create<Journey>((set, get) => ({
     runStore.getState().coldLoss = 0
     runStore.getState().injury = 0
     runStore.getState().fatigue = 0
+    runStore.getState().reserveLoss = 0
     // a new visit starts now: the autosave triggered by `set` must not count the last one twice
     runStore.getState().sceneEnteredAt = performance.now()
     const next = settled.status === 'playing' ? campRest(settled) : settled
@@ -132,6 +135,7 @@ export const useJourney = create<Journey>((set, get) => ({
     const { run, sceneCenter } = get()
     if (!run || !sceneCenter || run.eaten?.includes(i)) return
     runStore.getState().fatigue -= BERRY_ENERGY
+    runStore.getState().reserveLoss -= BERRY_RESERVE
     set({ run: eatBerries(run, i, sceneCenter.x + localX, sceneCenter.z + localZ) })
   },
   enterScene: () => {
@@ -147,6 +151,7 @@ export const useJourney = create<Journey>((set, get) => ({
     runStore.getState().coldLoss = 0
     runStore.getState().injury = 0
     runStore.getState().fatigue = 0
+    runStore.getState().reserveLoss = 0
     if (climbed && next.status === 'playing') next = climb(valley, next).state
     // the scene stays where it is (paused behind the map) until a map walk moves you
     set({ run: next, layer: 'map' })

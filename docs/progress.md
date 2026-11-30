@@ -142,7 +142,7 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 
 ## Real time and an hour per level
 - [x] Clock in real time by default; `LevelSpec.time` = start hour, speed (×4 for the dusk and dawn levels), real-minute limit, end line; HUD and map show the hour and minutes left
-- [x] Survival per real minute: walk ~1.8 energy/min, night cold 0.6/min away from a fire, starving 6 health/min; camp rest = 3 min on the clock, +25 energy × quality (no sleep)
+- [x] Energy = stamina (`travel.ts` STAMINA, per real minute): run +14, climb +16, swim +10, uphill +12 per m/s of rise drain it; walking −3 and standing −8 bring it back up to a reserve. The reserve wears by 20 % of effort, 0.3/min of hunger and the cold; camp rest (R) = 1 h on the clock (not counted in the limit), +30 energy and reserve; berries +20 / +15. Health drops only when the reserve is empty
 - [x] Shadows: intensity 0.62, shadow camera snapped to texels in light space (no crawling edges while walking)
 - Not measured: the per-level limits (35–45 min) need a playtest
 

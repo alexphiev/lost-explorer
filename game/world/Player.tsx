@@ -11,7 +11,7 @@ import { runStore } from '@/game/state/run'
 import { brushPlayer, brushSpeed } from '@/game/render/tsl/wind'
 import { bodyDropFor, footAlongCycle, HIP_Y, solveLeg, solveLimb, createLimbAngles, slopeSpeedFactor, strideLength, THIGH, type FootTarget, type LegAngles } from './gait'
 import { climbPose, createPose, fallPose, mantlePose, scrambleArms, swimPose } from './poses'
-import { EFFORT_PER_MIN, HURT } from '@/game/core/travel'
+import { HURT, RESERVE_WEAR, STAMINA } from '@/game/core/travel'
 
 export type Controls = 'forward' | 'backward' | 'leftward' | 'rightward' | 'jump' | 'run'
 
@@ -228,6 +228,7 @@ export default function Player({
   groundAt,
   streamAt,
   energy,
+  reserve,
   health,
   hud,
   onLookAround,
@@ -247,6 +248,8 @@ export default function Player({
   streamAt: (x: number, z: number, out: WaterSample) => boolean
   /** energy when the scene started (cold water drains it, see runStore.coldLoss) */
   energy: number
+  /** reserve (stamina ceiling) when the scene started */
+  reserve: number
   /** health when the scene started (falls hurt, see runStore.injury) */
   health: number
   hud: React.RefObject<PlayerHud>
@@ -420,10 +423,22 @@ export default function Player({
     const flowZ = inStream ? flow.flowZ : 0
     const flowSpeed = Math.hypot(flowX, flowZ)
     const run = runStore.getState()
-    // effort spends energy (per real minute)
+    // stamina (per real minute): running, climbing, swimming and going uphill drain it; walking and standing
+    // still bring it back, up to the reserve (which only rest and food restore)
     const was = run.audio // last frame's mode and pace
-    const work = was.mode === 1 ? 14 : was.mode === 2 ? 10 : was.speed > 4.5 ? 10 : was.speed > 0.5 ? 4 : 1.5
-    run.fatigue += (rawDt * EFFORT_PER_MIN * work) / 60
+    const rate =
+      was.mode === 1 ? STAMINA.climb
+      : was.mode === 2 ? STAMINA.swim
+      : was.mode === 3 ? 0
+      : (was.speed > 4.5 ? STAMINA.run : was.speed > 0.5 ? STAMINA.walk : STAMINA.idle) + STAMINA.uphill * Math.max(0, g.vy)
+    const spend = (rawDt * rate) / 60
+    if (spend > 0) {
+      run.fatigue += spend
+      run.reserveLoss += spend * RESERVE_WEAR
+    } else {
+      // recover, never above the reserve: energy − coldLoss − fatigue ≤ reserve − reserveLoss − coldLoss
+      run.fatigue = Math.max(energy - reserve + run.reserveLoss, run.fatigue + spend)
+    }
     const strength = Math.max(0, energy - run.coldLoss - run.fatigue) // what effort and the cold have left you
     let chilling = false
     let prompt = ''
