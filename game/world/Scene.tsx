@@ -1,6 +1,6 @@
 'use client'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Vector3 } from 'three/webgpu'
 import { KeyboardControls } from '@react-three/drei'
 import { Physics } from '@react-three/rapier'
@@ -46,6 +46,41 @@ function Heading({ target }: { target: React.RefObject<HTMLDivElement | null> })
     camera.getWorldDirection(fwd)
     const deg = ((Math.atan2(fwd.x, -fwd.z) * 180) / Math.PI + 360) % 360 // clockwise from north (−z)
     el.style.transform = `translateX(${COMPASS_W / 2 - (deg + 360) * PX_PER_DEG}px)`
+  })
+  return null
+}
+
+/**
+ * First display: compile every material for the scene as it stands, then let a few frames settle (vegetation
+ * chunks, the hill-shadow texture), and only then call `onReady`. Until then the scene is hidden under the
+ * loading card, physics is paused and nothing is counted (no empty sky, no fall, no energy lost).
+ */
+function WarmUp({ onReady }: { onReady: () => void }) {
+  const frames = useRef(0)
+  const compiled = useRef(false)
+  const since = useRef(performance.now())
+  const done = useRef(false)
+  const { gl, scene, camera } = useThree()
+  useEffect(() => {
+    let alive = true
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = gl as any
+    Promise.resolve(r.compileAsync ? r.compileAsync(scene, camera) : null)
+      .catch(() => null)
+      .then(() => {
+        if (alive) compiled.current = true
+      })
+    return () => {
+      alive = false
+    }
+  }, [gl, scene, camera])
+  useFrame(() => {
+    if (done.current) return
+    frames.current++
+    if (compiled.current && frames.current > 30 && performance.now() - since.current > 900) {
+      done.current = true
+      onReady()
+    }
   })
   return null
 }
@@ -120,6 +155,25 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   // cold water (runStore.coldLoss) and falls (runStore.injury) eat into them, applied when you leave.
   const [visit, setVisit] = useState(() => ({ enteredAt: performance.now(), energy: run?.energy ?? 100, reserve: run?.reserve ?? 100, health: run?.health ?? 100, hour: run?.hour ?? 12, day: run?.day ?? 1 }))
   const { enteredAt, energy: startEnergy, reserve: startReserve, health: startHealth } = visit
+  // hidden and frozen until the first frames are fully drawn (see WarmUp); then the visit starts for real
+  const [ready, setReady] = useState(false)
+  // the loading card lifts a moment after: the camera settles behind the player first
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (!ready) return
+    const id = window.setTimeout(() => setShown(true), 450)
+    return () => window.clearTimeout(id)
+  }, [ready])
+  const onReady = useCallback(() => {
+    const r = useJourney.getState().run
+    const st = runStore.getState()
+    st.coldLoss = 0
+    st.injury = 0
+    st.fatigue = 0
+    st.reserveLoss = 0
+    setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, reserve: r?.reserve ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
+    setReady(true)
+  }, [])
   // the level's clock (fixed for the run): game seconds per real second
   const scale = run?.scale ?? 1
   const clock = useMemo(() => ({ start: run?.start ?? 10, scale, limitMin: run?.limitMin }), [run?.start, scale, run?.limitMin])
@@ -229,7 +283,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const gx = valley.village.x - world.terrain.centerX
     const gz = valley.village.z - world.terrain.centerZ
     const reach = valley.goal.kind === 'village' ? 60 : 12
-    if (!active) return
+    if (!active || !ready) return
     let last = performance.now()
     const id = setInterval(() => {
       const now = performance.now()
@@ -259,7 +313,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       setAtEdge(Math.abs(p.x) > edge || Math.abs(p.z) > edge)
     }, 1000)
     return () => clearInterval(id)
-  }, [enteredAt, valley, world, leaveScene, active, visit, scale, clock])
+  }, [enteredAt, valley, world, leaveScene, active, visit, scale, clock, ready])
 
   // what you see: the map fills in as you go (every 0.5 s, not in the frame loop), clues are found on the spot
   const observe = useJourney((s) => s.observe)
@@ -479,7 +533,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         <DaylightFog mistHeight={t.minHeight + (t.maxHeight - t.minHeight) * 0.15} />
         <Daylight getHour={getHour} />
         <Suspense fallback={null}>
-          <Physics timeStep={1 / 60} paused={!active}>
+          <Physics timeStep={1 / 60} paused={!active || !ready}>
             <Terrain terrain={t} grid={world.grid} />
             <Vegetation data={world.vegetation} near={near} />
             <Vegetation data={ground} />
@@ -513,11 +567,18 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
               hazards={hazards}
               hud={hud}
               onLookAround={onLookAround}
+              frozen={!ready}
             />
+            {!ready && <WarmUp onReady={onReady} />}
           </Physics>
         </Suspense>
         <PostFX />
       </Canvas>
+      {!shown && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#2a2219]">
+          <p className="rounded-md border border-amber-200/40 bg-[#3b2a1a]/90 px-5 py-3 font-serif text-base text-amber-50 shadow-lg">Walking into the valley…</p>
+        </div>
+      )}
       <Compass strip={compass} bearing={bearing} />
       {/* performance, for playtests */}
       <div ref={perf} className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs" />

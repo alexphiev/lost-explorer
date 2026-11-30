@@ -234,6 +234,7 @@ export default function Player({
   health,
   hud,
   onLookAround,
+  frozen,
 }: {
   spawn: [number, number, number]
   terrain: Terrain
@@ -255,6 +256,8 @@ export default function Player({
   /** health when the scene started (falls hurt, see runStore.injury) */
   health: number
   hud: React.RefObject<PlayerHud>
+  /** loading: hold still, nothing counts yet (the spawn grace starts when this turns false) */
+  frozen?: boolean
   onLookAround: () => void
 }) {
   const ecctrl = useRef<EcctrlHandle>(null)
@@ -386,6 +389,11 @@ export default function Player({
     const e = ecctrl.current
     const rb = e?.body
     if (!e || !rb || !root.current) return
+    if (frozen) {
+      bornAt.current = performance.now()
+      framesSince.current = 0
+      return
+    }
     framesSince.current++
     const dt = Math.min(rawDt, 0.05)
     const g = s.current
