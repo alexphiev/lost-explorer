@@ -269,7 +269,7 @@ export default function Player({
   const bornAt = useRef(performance.now())
   const framesSince = useRef(0)
   // ?debug: scripted views never hurt the player
-  const noHurt = useMemo(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug'), [])
+  const noHurt = useMemo(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1', [])
   const s = useRef({
     mode: 'ground' as Mode,
     climb: 'terrain' as ClimbKind,
@@ -339,7 +339,7 @@ export default function Player({
     lastLog: -1,
   })
   const [, getKeys] = useKeyboardControls<Controls>()
-  const [debugLog] = useState(() => new URLSearchParams(window.location.search).has('debug'))
+  const [debugLog] = useState(() => new URLSearchParams(window.location.search).get('debug') === '1')
 
   useEffect(() => {
     cam.current?.setLookAt(spawn[0], spawn[1] + 3, spawn[2] - 8, spawn[0], spawn[1], spawn[2], false)
@@ -347,7 +347,7 @@ export default function Player({
 
   // ?debug=1: let scripts teleport the player (smoke checks of climbing / swimming)
   useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has('debug')) return
+    if (new URLSearchParams(window.location.search).get('debug') !== '1') return
     const w = window as unknown as { __bearingTeleport?: (x: number, z: number, yaw: number, dist?: number, up?: number) => void }
     w.__bearingTeleport = (x, z, yaw, dist, up) => {
       const rb = ecctrl.current?.body

@@ -22,18 +22,6 @@ function painted(geo: THREE.BufferGeometry, hex: string, y = 0, x = 0, z = 0) {
 }
 
 function makeGeometries() {
-  const conifer = mergeGeometries([
-    painted(new THREE.CylinderGeometry(0.16, 0.26, 2.4, 5), '#5e4330', 1.2),
-    painted(new THREE.ConeGeometry(2.0, 4.2, 7), '#2f5530', 3.6),
-    painted(new THREE.ConeGeometry(1.5, 3.4, 7), '#365f34', 5.6),
-    painted(new THREE.ConeGeometry(0.9, 2.2, 6), '#3d6a38', 7.3),
-  ])
-  const broadleafTrunk = painted(new THREE.CylinderGeometry(0.18, 0.3, 3, 5), '#7a6048', 1.5)
-  const broadleaf = mergeGeometries([
-    painted(new THREE.IcosahedronGeometry(2.1, 0), '#ffffff', 4.3),
-    painted(new THREE.IcosahedronGeometry(1.5, 0), '#f2f2f2', 5.2, 1.0, 0.4),
-    painted(new THREE.IcosahedronGeometry(1.3, 0), '#e8e8e8', 4.6, -1.1, -0.3),
-  ])
   const blade = (angle: number, tilt: number) => {
     const g = painted(new THREE.ConeGeometry(0.07, 0.6, 3), '#ffffff', 0.3)
     g.rotateZ(tilt)
@@ -52,9 +40,6 @@ function makeGeometries() {
     painted(new THREE.CylinderGeometry(0.015, 0.02, 0.4, 3), '#7c9a4a', 0.2),
     painted(new THREE.IcosahedronGeometry(0.08, 0), '#ffffff', 0.42),
   ])
-  const rock = new THREE.DodecahedronGeometry(1, 0)
-  // thorny scrub: a tangle of dark blobs, ~2 m tall
-  // thorny scrub: a low, wide tangle of small clumps and a few bare thorny stems
   const clump = (r: number, hex: string, y: number, x: number, z: number) => {
     const g = new THREE.IcosahedronGeometry(r, 0)
     g.scale(1.2, 0.7, 1.1)
@@ -74,12 +59,6 @@ function makeGeometries() {
     clump(0.45, '#5a6e36', 0.9, -0.3, 0.6),
     stem(0.4, 0.5), stem(2.1, 0.6), stem(4.0, 0.45),
   ])
-  // far versions: a handful of faces, no trunk detail
-  const coniferFar = mergeGeometries([
-    painted(new THREE.CylinderGeometry(0.2, 0.26, 2.4, 4), '#5e4330', 1.2),
-    painted(new THREE.ConeGeometry(1.9, 7.2, 5), '#33593a', 4.6),
-  ])
-  const broadleafFar = painted(new THREE.IcosahedronGeometry(2.4, 0), '#f2f2f2', 4.6)
   const bushFar = painted(new THREE.IcosahedronGeometry(1.3, 0), '#4b5e2e', 1)
   // reeds: a tuft of tall thin blades with a brown head or two
   const reedBlade = (a: number, tilt: number, h: number) => {
@@ -92,33 +71,43 @@ function makeGeometries() {
     reedBlade(0, 0.08, 1.9), reedBlade(1.3, 0.16, 1.6), reedBlade(2.5, 0.1, 2.1), reedBlade(3.8, 0.2, 1.4), reedBlade(5, 0.12, 1.8),
     painted(new THREE.CylinderGeometry(0.05, 0.05, 0.25, 4), '#6a4a2a', 2.05, 0.18, 0),
   ])
-  return { reed, conifer, broadleafTrunk, broadleaf, grass, flower, rock, bush, coniferFar, broadleafFar, bushFar }
+  return { reed, grass, flower, bush, bushFar }
 }
 
-/** Drawn per 250 m chunk: off-screen chunks are culled; near chunks get the full mesh, far ones a cheap one, beyond FAR nothing (fog). */
+/** Drawn per 500 m chunk: off-screen chunks are culled; near chunks get the full mesh, far ones a cheap one, beyond FAR nothing (fog). */
 const CHUNK = 500
 const NEAR = 300
 const FAR = 850
 
 function useTiers(keys: { cx: number; cz: number }[]) {
-  const tiersNow = useCallback(() => {
-    const p = runStore.getState().playerPosition
-    return keys.map(({ cx, cz }) => {
-      const dx = Math.max(0, Math.abs(p.x - (cx + 0.5) * CHUNK) - CHUNK / 2)
-      const dz = Math.max(0, Math.abs(p.z - (cz + 0.5) * CHUNK) - CHUNK / 2)
-      const d = Math.hypot(dx, dz)
-      return d < NEAR ? 0 : d < FAR ? 1 : 2
-    })
-  }, [keys])
-  const [tiers, setTiers] = useState(tiersNow)
+  // hysteresis: a chunk only drops to a lower tier 40 m past the line, so walking along it doesn't remount meshes
+  const tiersNow = useCallback(
+    (prev?: number[]) => {
+      const p = runStore.getState().playerPosition
+      return keys.map(({ cx, cz }, i) => {
+        const dx = Math.max(0, Math.abs(p.x - (cx + 0.5) * CHUNK) - CHUNK / 2)
+        const dz = Math.max(0, Math.abs(p.z - (cz + 0.5) * CHUNK) - CHUNK / 2)
+        const d = Math.hypot(dx, dz)
+        const was = prev?.[i] ?? 2
+        const near = was === 0 ? NEAR + 40 : NEAR
+        const far = was <= 1 ? FAR + 40 : FAR
+        return d < near ? 0 : d < far ? 1 : 2
+      })
+    },
+    [keys],
+  )
+  const [tiers, setTiers] = useState(() => tiersNow())
   useEffect(() => {
+    if (!keys.length) return
     setTiers(tiersNow())
     const id = window.setInterval(() => {
-      const next = tiersNow()
-      setTiers((prev) => (prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next))
+      setTiers((prev) => {
+        const next = tiersNow(prev)
+        return prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next
+      })
     }, 700)
     return () => window.clearInterval(id)
-  }, [tiersNow])
+  }, [tiersNow, keys.length])
   return tiers
 }
 
@@ -199,6 +188,14 @@ function fill(
 }
 
 export const rockSquash = (it: Instance) => 0.45 + it.tint * 0.4
+/** Rocks by species (flora ROCKS order: boulder, slab, stone, block): collider half-height, and radius. */
+export const ROCK_STONE = 2
+export const rockHalf = (it: Instance) =>
+  it.scale * (it.sp === 1 ? 0.3 : it.sp === 3 ? 0.85 : it.sp === 2 ? 0.5 : rockSquash(it) * 0.85)
+export const rockRadius = (it: Instance) => it.scale * (it.sp === 3 ? 1.05 : 0.8)
+/** Conifer species that are not full-size trees (flora CONIFERS order): dead snag, dwarf mountain pine. */
+export const CON_DEAD = 4
+export const CON_DWARF = 5
 export const ROCK_SINK = 0.25
 export const TREE_SINK = 0.2
 
@@ -218,13 +215,17 @@ function VegetationColliders({ data }: { data: VegetationData }) {
         body,
       )
     }
-    for (const it of data.conifers) trunk(it, 0.7, 4)
+    for (const it of data.conifers) {
+      if (it.sp === CON_DWARF) trunk(it, 1.1, 2) // a low, wide mountain pine: walk around it
+      else if (it.sp === CON_DEAD) trunk(it, 0.35, 7)
+      else trunk(it, 0.7, 4)
+    }
     for (const it of data.broadleaves) trunk(it, 0.35, 3)
     for (const it of data.rocks) {
-      if (it.scale < 0.8) continue // stones: you walk over them
-      const half = it.scale * rockSquash(it) * 0.85
+      if (it.sp === ROCK_STONE) continue // stones: you walk over them
+      const half = rockHalf(it)
       world.createCollider(
-        rapier.ColliderDesc.cylinder(half, it.scale * 0.8).setTranslation(it.x, it.y - ROCK_SINK * it.scale, it.z),
+        rapier.ColliderDesc.cylinder(half, rockRadius(it)).setTranslation(it.x, it.y - ROCK_SINK * it.scale, it.z),
         body,
       )
     }
@@ -236,15 +237,11 @@ function VegetationColliders({ data }: { data: VegetationData }) {
 
 // species carry their own colours: instances only vary a little in brightness and warmth
 const leafColor = (it: Instance, c: THREE.Color) => c.setHSL(0.1 + it.tint * 0.06, 0.12, 0.88 + it.tint * 0.24)
-const coniferColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.12, 0.25, 0.85 + it.tint * 0.25)
-const white = (_it: Instance, c: THREE.Color) => c.set('#ffffff')
-const broadleafColor = (it: Instance, c: THREE.Color) => c.set(BROADLEAF[Math.floor(it.tint * BROADLEAF.length)])
 const grassColor = (it: Instance, c: THREE.Color) => c.copy(DRY).lerp(LUSH, it.tint)
 const flowerColor = (it: Instance, c: THREE.Color) => c.set(FLOWERS[Math.floor(it.tint * FLOWERS.length)])
 const rockColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.05, 0.07, 0.33 + it.tint * 0.14)
 const bushColor = (it: Instance, c: THREE.Color) => c.setHSL(0.18 + it.tint * 0.06, 0.2, 0.8 + it.tint * 0.3)
 
-const BROADLEAF = ['#6f9a3e', '#7fa646', '#5d8a3a', '#8aa84a', '#c9a23a', '#b8642f']
 const FLOWERS = ['#f4f1e6', '#f1d65a', '#a98fd6', '#d9473a', '#f3b6c8']
 const DRY = new THREE.Color('#d8c477')
 const LUSH = new THREE.Color('#9cc46a')
@@ -276,7 +273,6 @@ export default function Vegetation({ data }: { data: VegetationData }) {
   const mats = useMemo(
     () => ({
       conifer: windMaterial(0.35, 8),
-      broadleafTrunk: windMaterial(0.45, 6),
       broadleaf: windMaterial(0.45, 6),
       grass: plantMaterial(0.18, 0.6),
       flower: plantMaterial(0.12, 0.45),

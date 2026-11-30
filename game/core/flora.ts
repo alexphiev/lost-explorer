@@ -66,7 +66,7 @@ export function buildEcoGrid(t: Terrain, field: HeightField, ecology: Ecology): 
       s.slope = slopeAt(t, x, z)
       s.moisture = moistureAt(t, x, z)
       const dz = (heightAt(t, x, z + 4) - heightAt(t, x, z - 4)) / 8
-      s.sun = s.slope > 0.03 ? -dz / s.slope : 0
+      s.sun = s.slope > 0.03 ? Math.max(-1, Math.min(1, -dz / s.slope)) : 0
       let ring = 0
       for (let a = 0; a < 6; a++) ring += heightAt(t, x + Math.cos(a * 1.047) * 20, z + Math.sin(a * 1.047) * 20)
       s.convex = h0 - ring / 6

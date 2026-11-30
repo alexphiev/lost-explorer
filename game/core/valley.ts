@@ -139,7 +139,7 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   const site = { field, map, ok, index }
   const goal = placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
   const trail = spec.trail ? layTrail(site, goal) : undefined
-  const clues = trail ? waymarks(trail) : placeClues(site, seed, spec, goal, parent)
+  const clues = trail ? waymarks(site, trail) : placeClues(site, seed, spec, goal, parent)
   return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
@@ -150,54 +150,67 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
 function layTrail(s: SiteInfo, goal: Goal): Point[] | undefined {
   const n = s.map.segments + 1
   const cell = s.map.size / s.map.segments
+  const half = s.map.size / 2
   const gl = Math.hypot(goal.x, goal.z) || 1
   const ux = goal.x / gl
   const uz = goal.z / gl
+  // one search from the goal; each entry point on the far edge is then just a trace back along it
+  const parent = new Int32Array(n * n).fill(-1)
+  const ok = reachable(s.field, s.map, { x: goal.x, z: goal.z }, parent)
+  let best: Point[] | undefined
+  let bestMiss = Infinity
   for (const side of [180, -180, 260, -260, 360, -360, 480, -480]) {
-    const ex = Math.max(-1380, Math.min(1380, -ux * 1350 - uz * side))
-    const ez = Math.max(-1380, Math.min(1380, -uz * 1350 + ux * side))
-    const parent = new Int32Array(n * n).fill(-1)
-    const ok = reachable(s.field, s.map, { x: ex, z: ez }, parent)
-    if (!ok[s.index(goal.x, goal.z)]) continue
-    let pts: Point[] = []
-    for (let i = s.index(goal.x, goal.z); i >= 0 && pts.length < n * n; i = parent[i]) {
-      pts.push({ x: (i % n) * cell - s.map.size / 2, z: Math.floor(i / n) * cell - s.map.size / 2 })
+    const ex = Math.max(-half + 120, Math.min(half - 120, -ux * (half - 150) - uz * side))
+    const ez = Math.max(-half + 120, Math.min(half - 120, -uz * (half - 150) + ux * side))
+    const e = s.index(ex, ez)
+    if (!ok[e]) continue
+    const path: Point[] = []
+    let nearest = Infinity
+    for (let i = e; i >= 0 && path.length < n * n; i = parent[i]) {
+      const p = { x: (i % n) * cell - half, z: Math.floor(i / n) * cell - half }
+      path.push(p)
+      nearest = Math.min(nearest, Math.hypot(p.x, p.z))
     }
-    pts.reverse()
-    const nearest = Math.min(...pts.map((p) => Math.hypot(p.x, p.z)))
-    if (nearest < 120 || nearest > 400) continue
-    // smooth the grid staircase (Chaikin), then resample
-    for (let pass = 0; pass < 3; pass++) {
-      const q: Point[] = [pts[0]]
-      for (let k = 0; k < pts.length - 1; k++) {
-        const a = pts[k]
-        const b = pts[k + 1]
-        q.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 })
-      }
-      q.push(pts[pts.length - 1])
-      pts = q
+    // the trail should pass 120–400 m from the start; if none does, keep the closest to that band
+    const miss = nearest < 120 ? 120 - nearest : nearest > 400 ? nearest - 400 : 0
+    if (miss < bestMiss) {
+      bestMiss = miss
+      best = path
     }
-    const out: Point[] = [pts[0]]
-    let carry = 0
-    for (let k = 1; k < pts.length; k++) {
-      const a = pts[k - 1]
-      const b = pts[k]
-      const len = Math.hypot(b.x - a.x, b.z - a.z)
-      let t = 4 - carry
-      while (t <= len) {
-        out.push({ x: a.x + ((b.x - a.x) * t) / len, z: a.z + ((b.z - a.z) * t) / len })
-        t += 4
-      }
-      carry = len - (t - 4)
-    }
-    out.push({ x: goal.x, z: goal.z })
-    return out
+    if (miss === 0) break
   }
-  return undefined
+  if (!best) return undefined
+  let pts = best
+  // smooth the grid staircase (Chaikin), then resample
+  for (let pass = 0; pass < 3; pass++) {
+    const q: Point[] = [pts[0]]
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k]
+      const b = pts[k + 1]
+      q.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 })
+    }
+    q.push(pts[pts.length - 1])
+    pts = q
+  }
+  const out: Point[] = [pts[0]]
+  let carry = 0
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1]
+    const b = pts[k]
+    const len = Math.hypot(b.x - a.x, b.z - a.z)
+    let t = 4 - carry
+    while (t <= len) {
+      out.push({ x: a.x + ((b.x - a.x) * t) / len, z: a.z + ((b.z - a.z) * t) / len })
+      t += 4
+    }
+    carry = len - (t - 4)
+  }
+  out.push({ x: goal.x, z: goal.z })
+  return out
 }
 
 /** A post every ~70 m along the trail, beside it, its arrow pointing on toward the goal. */
-function waymarks(trail: Point[]): Clue[] {
+function waymarks(s: SiteInfo, trail: Point[]): Clue[] {
   const out: Clue[] = []
   for (let i = 4; i < trail.length - 8; i += 18) {
     const a = trail[i]
@@ -205,7 +218,9 @@ function waymarks(trail: Point[]): Clue[] {
     const dx = b.x - a.x
     const dz = b.z - a.z
     const l = Math.hypot(dx, dz) || 1
-    out.push({ kind: 'waymark', x: a.x - (dz / l) * 1.8, z: a.z + (dx / l) * 1.8, bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360 })
+    // beside the trail, on dry, gentle ground: whichever side is fine, else on the trail itself
+    const side = [1.8, -1.8].find((o) => standable(s, a.x - (dz / l) * o, a.z + (dx / l) * o, 0.6)) ?? 0
+    out.push({ kind: 'waymark', x: a.x - (dz / l) * side, z: a.z + (dx / l) * side, bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360 })
   }
   return out
 }

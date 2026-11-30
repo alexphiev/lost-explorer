@@ -465,11 +465,11 @@ function Waymark() {
           <meshLambertMaterial color="#c8202a" />
         </mesh>
       </group>
-      {/* boot prints leaving the post */}
-      {[0, 1, 2, 3, 4, 5].map((k) => (
-        <mesh key={k} position={[0.9 + k * 0.62, 0.035, k % 2 ? 0.14 : -0.14]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
+      {/* boot prints leaving the post: kept within ~1.6 m so they stay on the ground on slopes */}
+      {[0, 1, 2].map((k) => (
+        <mesh key={k} position={[0.5 + k * 0.55, 0.04, k % 2 ? 0.14 : -0.14]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
           <circleGeometry args={[0.1, 8]} />
-          <meshLambertMaterial color="#4a3a28" transparent opacity={0.55} />
+          <meshLambertMaterial color="#4a3a28" transparent opacity={0.55} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
         </mesh>
       ))}
       <CylinderCollider args={[0.75, 0.1]} position={[0, 0.75, 0]} />
