@@ -236,11 +236,13 @@ function VegetationColliders({ data }: { data: VegetationData }) {
 }
 
 // species carry their own colours: instances only vary a little in brightness and warmth
-const leafColor = (it: Instance, c: THREE.Color) => c.setHSL(0.1 + it.tint * 0.06, 0.12, 0.88 + it.tint * 0.24)
+// a brightness multiplier around 1 with a slight warm/cool shift (setHSL would clamp half of them to plain white)
+const tintMul = (c: THREE.Color, b: number, warm: number) => c.setRGB(b * (1 + warm * 0.06), b, b * (1 - warm * 0.08))
+const leafColor = (it: Instance, c: THREE.Color) => tintMul(c, 0.86 + it.tint * 0.28, it.tint - 0.5)
 const grassColor = (it: Instance, c: THREE.Color) => c.copy(DRY).lerp(LUSH, it.tint)
 const flowerColor = (it: Instance, c: THREE.Color) => c.set(FLOWERS[Math.floor(it.tint * FLOWERS.length)])
 const rockColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.05, 0.07, 0.33 + it.tint * 0.14)
-const bushColor = (it: Instance, c: THREE.Color) => c.setHSL(0.18 + it.tint * 0.06, 0.2, 0.8 + it.tint * 0.3)
+const bushColor = (it: Instance, c: THREE.Color) => tintMul(c, 0.8 + it.tint * 0.3, it.tint - 0.5)
 
 const FLOWERS = ['#f4f1e6', '#f1d65a', '#a98fd6', '#d9473a', '#f3b6c8']
 const DRY = new THREE.Color('#d8c477')

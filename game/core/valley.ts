@@ -198,6 +198,7 @@ function layTrail(s: SiteInfo, goal: Goal): Point[] | undefined {
     const a = pts[k - 1]
     const b = pts[k]
     const len = Math.hypot(b.x - a.x, b.z - a.z)
+    if (len === 0) continue
     let t = 4 - carry
     while (t <= len) {
       out.push({ x: a.x + ((b.x - a.x) * t) / len, z: a.z + ((b.z - a.z) * t) / len })

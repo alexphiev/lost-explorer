@@ -166,8 +166,8 @@ export function placeGround(t: Terrain, field: HeightField, seed: string, around
   const flowerW = by(eco, { meadow: 1, alpine: 0.7, edge: 0.45, riverside: 0.3, birch: 0.2 }, 0.03)
   const flowerPatch = flowerW ? (x: number, z: number) => (patch(x, z) % 100 < 45 ? flowerW(x, z) : 0.04) : undefined
   const out = {
-    // reed beds: banks and bogs, thick
-    reeds: eco ? scatter(t, () => -Infinity, seed, 'reeds', 2600, (s) => (s.slope > 0.25 ? 0 : 1), 0.7, 1.4, 1, R, around, by(eco, { riverside: 1, bog: 0.7, water: 0.5 }, 0)) : [],
+    // reed beds: banks, bogs and shallow margins (≤ ~0.5 m of water), never in deep water
+    reeds: eco ? scatter(t, (x, z) => field.water(x, z) - 0.6, seed, 'reeds', 2600, (s) => (s.slope > 0.25 ? 0 : 1), 0.7, 1.4, 1, R, around, by(eco, { riverside: 1, bog: 0.7, water: 0.5 }, 0)) : [],
     // the dense thicket layer of scrub, close by only
     bushes: scrubBushes(t, field, seed, 8000, 3.5, 0.8, around, 250),
     // grass tufts and flowers: flat-ish meadows

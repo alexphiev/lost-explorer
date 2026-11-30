@@ -488,7 +488,7 @@ function stonesAlong(terrain: Terrain, lines: Line[], height: number, seed: stri
     const a = Math.atan2(l.z1 - l.z0, l.x1 - l.x0)
     for (let d = 0; d < len; d += 0.55) {
       // gaps where the wall has fallen
-      if (Math.sin(d * 0.21 + len) > 0.85) continue
+      if (wallGap(d, len)) continue
       const x = l.x0 + Math.cos(a) * d
       const z = l.z0 + Math.sin(a) * d
       const y = heightAt(terrain, x, z)
@@ -503,18 +503,54 @@ function stonesAlong(terrain: Terrain, lines: Line[], height: number, seed: stri
         g.setAttribute('color', new THREE.BufferAttribute(col, 3))
         g.deleteAttribute('uv')
         parts.push(g.toNonIndexed())
+        g.dispose()
       }
     }
   }
   if (!parts.length) return null
   const geo = mergeGeometries(parts)
+  for (const p of parts) p.dispose()
   geo.computeVertexNormals()
   return geo
+}
+/** Same gaps as stonesAlong: true where the wall has fallen. */
+const wallGap = (d: number, len: number) => Math.sin(d * 0.21 + len) > 0.85
+/** Wall colliders: short pieces that follow the ground and leave the fallen gaps open. */
+function wallPieces(terrain: Terrain, lines: Line[]) {
+  const out: { x: number; y: number; z: number; half: number; yaw: number; pitch: number }[] = []
+  for (const l of lines) {
+    const len = Math.hypot(l.x1 - l.x0, l.z1 - l.z0)
+    const a = Math.atan2(l.z1 - l.z0, l.x1 - l.x0)
+    let start = -1
+    const close = (d0: number, d1: number) => {
+      if (d1 - d0 < 0.5) return
+      const at = (d: number) => ({ x: l.x0 + Math.cos(a) * d, z: l.z0 + Math.sin(a) * d })
+      const p0 = at(d0)
+      const p1 = at(d1)
+      const y0 = heightAt(terrain, p0.x, p0.z)
+      const y1 = heightAt(terrain, p1.x, p1.z)
+      out.push({ x: (p0.x + p1.x) / 2, y: (y0 + y1) / 2, z: (p0.z + p1.z) / 2, half: (d1 - d0) / 2, yaw: -a, pitch: Math.atan2(y1 - y0, d1 - d0) })
+    }
+    for (let d = 0; d < len; d += 0.55) {
+      if (wallGap(d, len)) {
+        if (start >= 0) close(start, d)
+        start = -1
+        continue
+      }
+      if (start < 0) start = d
+      else if (d - start >= 3.3) {
+        close(start, d)
+        start = d
+      }
+    }
+    if (start >= 0) close(start, len)
+  }
+  return out
 }
 
 /** Walls, fences, a ruined hut and woodpiles: people lived and worked here once. */
 export function Traces({ traces, terrain }: { traces: TracesData; terrain: Terrain }) {
-  const geo = useMemo(() => {
+  const lines = useMemo(() => {
     const lines: Line[] = [...traces.walls]
     // the ruin: four low walls, a doorway, one side mostly fallen
     for (const r of traces.ruins) {
@@ -528,8 +564,10 @@ export function Traces({ traces, terrain }: { traces: TracesData; terrain: Terra
       lines.push({ x0: k[2].x, z0: k[2].z, x1: door.x, z1: door.z })
       lines.push({ x0: k[3].x, z0: k[3].z, x1: k[0].x, z1: k[0].z })
     }
-    return stonesAlong(terrain, lines, 0.8, 'walls')
-  }, [traces, terrain])
+    return lines
+  }, [traces])
+  const geo = useMemo(() => stonesAlong(terrain, lines, 0.8, 'walls'), [terrain, lines])
+  const pieces = useMemo(() => wallPieces(terrain, lines), [terrain, lines])
   useEffect(() => () => geo?.dispose(), [geo])
   return (
     <>
@@ -539,18 +577,15 @@ export function Traces({ traces, terrain }: { traces: TracesData; terrain: Terra
         </mesh>
       )}
       <RigidBody type="fixed" colliders={false}>
-        {traces.walls.map((l, i) => {
-          const len = Math.hypot(l.x1 - l.x0, l.z1 - l.z0)
-          const mx = (l.x0 + l.x1) / 2
-          const mz = (l.z0 + l.z1) / 2
-          return <CuboidCollider key={i} args={[len / 2, 0.5, 0.3]} position={[mx, heightAt(terrain, mx, mz) + 0.3, mz]} rotation={[0, -Math.atan2(l.z1 - l.z0, l.x1 - l.x0), 0]} />
-        })}
+        {pieces.map((p, i) => (
+          <CuboidCollider key={i} args={[p.half, 0.45, 0.3]} position={[p.x, p.y + 0.35, p.z]} rotation={[0, p.yaw, p.pitch]} />
+        ))}
       </RigidBody>
       {traces.fences.map((l, i) => (
         <Fence key={i} line={l} terrain={terrain} />
       ))}
       {traces.woodpiles.map((w, i) => (
-        <group key={i} position={[w.x, w.y, w.z]} rotation={[0, w.rotation, 0]}>
+        <RigidBody key={i} type="fixed" colliders={false} position={[w.x, w.y, w.z]} rotation={[0, w.rotation, 0]}>
           {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => {
             const row = k < 4 ? 0 : k < 7 ? 1 : 2
             const col = row === 0 ? k : row === 1 ? k - 4 : k - 7
@@ -562,7 +597,7 @@ export function Traces({ traces, terrain }: { traces: TracesData; terrain: Terra
             )
           })}
           <CuboidCollider args={[1, 0.5, 0.7]} position={[0, 0.5, 0]} />
-        </group>
+        </RigidBody>
       ))}
     </>
   )
@@ -579,23 +614,29 @@ function Fence({ line, terrain }: { line: Line; terrain: Terrain }) {
         const z = line.z0 + Math.sin(a) * k * 2.6
         const y = heightAt(terrain, x, z)
         const lean = Math.sin(k * 1.7) * 0.12
+        const x1 = line.x0 + Math.cos(a) * (k + 1) * 2.6
+        const z1 = line.z0 + Math.sin(a) * (k + 1) * 2.6
+        const y1 = heightAt(terrain, x1, z1)
+        const rail = k < posts && Math.sin(k * 2.3) > -0.6
         return (
-          <group key={k} position={[x, y, z]} rotation={[0, -a, lean]}>
-            <mesh position={[0, 0.55, 0]} castShadow>
-              <boxGeometry args={[0.1, 1.1, 0.1]} />
-              <meshLambertMaterial color="#6e5a44" />
-            </mesh>
-            {k < posts && Math.sin(k * 2.3) > -0.6 && (
-              <>
-                <mesh position={[1.3, 0.8, 0]}>
-                  <boxGeometry args={[2.6, 0.06, 0.04]} />
+          <group key={k}>
+            <group position={[x, y, z]} rotation={[0, -a, lean]}>
+              <mesh position={[0, 0.55, 0]} castShadow>
+                <boxGeometry args={[0.1, 1.1, 0.1]} />
+                <meshLambertMaterial color="#6e5a44" />
+              </mesh>
+            </group>
+            {rail && (
+              <group position={[(x + x1) / 2, (y + y1) / 2, (z + z1) / 2]} rotation={[0, -a, Math.atan2(y1 - y, 2.6)]}>
+                <mesh position={[0, 0.8, 0]}>
+                  <boxGeometry args={[Math.hypot(2.6, y1 - y), 0.06, 0.04]} />
                   <meshLambertMaterial color="#7d6850" />
                 </mesh>
-                <mesh position={[1.3, 0.45, 0]}>
-                  <boxGeometry args={[2.6, 0.06, 0.04]} />
+                <mesh position={[0, 0.45, 0]}>
+                  <boxGeometry args={[Math.hypot(2.6, y1 - y), 0.06, 0.04]} />
                   <meshLambertMaterial color="#7d6850" />
                 </mesh>
-              </>
+              </group>
             )}
           </group>
         )
