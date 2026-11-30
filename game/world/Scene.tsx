@@ -20,6 +20,7 @@ import { trailMarks, type Point, type Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
 import Terrain from './Terrain'
+import Animals from './Animals'
 import Vegetation, { CON_DEAD, CON_DWARF, ROCK_SINK, ROCK_STONE, TREE_SINK, rockHalf, rockRadius } from './Vegetation'
 import Player, { CLIMB_STRIDE, HAZARD_STRIDE, keyboardMap, type PlayerHud } from './Player'
 import Water from './Water'
@@ -336,6 +337,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const v = world.vegetation
     return { conifers: keep(v.conifers), broadleaves: keep(v.broadleaves), rocks: keep(v.rocks) }
   }, [world, near])
+  const nearTrees = useMemo(() => [...nearVeg.conifers, ...nearVeg.broadleaves], [nearVeg])
 
   // camera occluders: tree crowns and rocks as vertical cylinders [x, z, yBottom, yTop, radius]
   const occluders = useMemo(() => {
@@ -647,6 +649,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
             ))}
             <Water field={valley.field} tile={t} />
             <SoundScape field={valley.field} tile={t} active={active} getHour={getHour} />
+            <Animals terrain={t} grid={world.grid} waterAt={waterAt} trees={nearTrees} seed={valley.seed} />
             <Player
               spawn={world.spawn}
               terrain={t}
