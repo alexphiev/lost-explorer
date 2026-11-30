@@ -658,3 +658,45 @@ function Fence({ line, terrain }: { line: Line; terrain: Terrain }) {
     </>
   )
 }
+
+/** A painted GR mark between two posts: on a trunk, on a rock's side, or on a small stone by the trail. */
+export interface GrMarkSpot {
+  kind: 'tree' | 'rock' | 'stone'
+  x: number
+  y: number
+  z: number
+  /** distance from the centre to the painted surface */
+  r: number
+  /** height of the mark above `y` */
+  h: number
+  /** radians around Y: the direction the painted face looks */
+  face: number
+}
+
+/** White over red, the GR's mark, painted on whatever stands by the trail (lit like everything else). */
+export function GrMarks({ spots }: { spots: GrMarkSpot[] }) {
+  return (
+    <>
+      {spots.map((m, i) => (
+        <group key={i} position={[m.x, m.y, m.z]} rotation={[0, m.face, 0]}>
+          {m.kind === 'stone' && (
+            <mesh position={[0, 0.12, 0]} scale={[1, 0.7, 1]} castShadow receiveShadow>
+              <dodecahedronGeometry args={[0.34, 0]} />
+              <meshLambertMaterial color="#8f8a80" flatShading />
+            </mesh>
+          )}
+          <group position={[0, m.h, m.r]}>
+            <mesh position={[0, 0.035, 0]}>
+              <boxGeometry args={[0.2, 0.06, 0.02]} />
+              <meshLambertMaterial color="#f2f2ee" />
+            </mesh>
+            <mesh position={[0, -0.035, 0]}>
+              <boxGeometry args={[0.2, 0.06, 0.02]} />
+              <meshLambertMaterial color="#c8202a" />
+            </mesh>
+          </group>
+        </group>
+      ))}
+    </>
+  )
+}

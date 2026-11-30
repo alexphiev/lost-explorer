@@ -332,9 +332,31 @@ function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
 }
 
 /** A post every ~70 m along the trail, beside it, its arrow pointing on toward the goal. */
+/** GR posts: one every WAYMARK_STEP trail points (~88 m of trail), the first at WAYMARK_FIRST. */
+export const WAYMARK_FIRST = 4
+export const WAYMARK_STEP = 22
+
+/**
+ * Painted GR marks between the posts (on a trunk or a rock by the trail, placed by the scene): one halfway between
+ * each pair of posts, so you can tell you are still on the way when the trail turns. None right after a broken
+ * post (finding the way there is the point). `toward`: degrees from north the walker is heading at that point.
+ */
+export function trailMarks(trail: Point[], clues: Clue[]): { x: number; z: number; toward: number }[] {
+  const out: { x: number; z: number; toward: number }[] = []
+  let k = 0
+  for (let i = WAYMARK_FIRST; i < trail.length - 8; i += WAYMARK_STEP, k++) {
+    const m = i + WAYMARK_STEP / 2
+    if (m + 3 >= trail.length || clues[k]?.broken) continue
+    const a = trail[m - 3]
+    const b = trail[m + 3]
+    out.push({ x: trail[m].x, z: trail[m].z, toward: ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360 })
+  }
+  return out
+}
+
 function waymarks(s: SiteInfo, trail: Point[]): Clue[] {
   const out: Clue[] = []
-  for (let i = 4; i < trail.length - 8; i += 22) { // a post every ~88 m of trail
+  for (let i = WAYMARK_FIRST; i < trail.length - 8; i += WAYMARK_STEP) {
     const a = trail[i]
     const b = trail[Math.min(trail.length - 1, i + 6)]
     const dx = b.x - a.x
