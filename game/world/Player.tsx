@@ -1306,6 +1306,16 @@ export default function Player({
     const tx = P.x
     const ty = P.y + 0.6
     const tz = P.z
+    {
+      // where the player is looking (horizontal), for clue discovery
+      const vx = tx - c.position.x
+      const vz = tz - c.position.z
+      const vl = Math.hypot(vx, vz)
+      if (vl > 1e-3) {
+        run.view.x = vx / vl
+        run.view.z = vz / vl
+      }
+    }
     const dx = c.position.x - tx
     const dy = c.position.y - ty
     const dz = c.position.z - tz

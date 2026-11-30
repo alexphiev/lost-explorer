@@ -203,7 +203,19 @@ function withStop(s: RunState, stop: Stop): { state: RunState; stop: Stop } {
  * What you come across standing at (x, z): small clues within CLUE_NEAR, cairns as soon as they are on the map,
  * and a small goal within GOAL_NEAR. Returns the state with them pinned (unchanged object if nothing new) and the journal lines.
  */
-function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, night = false, eye = 1.7): { state: RunState; lines: string[] } {
+/** How wide the player sees around the camera's direction (radians from the centre line; the screen is ~±45°). */
+const VIEW_HALF_ANGLE = 0.9
+/**
+ * `view`: where the camera looks (horizontal unit vector). With it, a clue is only found if it is on screen
+ * (within VIEW_HALF_ANGLE, or right at your feet) and not hidden behind the ground. Without it (looking around
+ * from a viewpoint), every direction counts.
+ */
+function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, night = false, eye = 1.7, view?: { x: number; z: number }): { state: RunState; lines: string[] } {
+  const seen = (tx: number, tz: number, d: number, h: number) => {
+    if (!view || d < 3) return true
+    const cos = ((tx - x) * view.x + (tz - z) * view.z) / d
+    return cos > Math.cos(VIEW_HALF_ANGLE) && inSight(v, x, z, eye, tx, tz, h)
+  }
   const lines: string[] = []
   let found = s.found ?? []
   let marks = s.marks ?? []
@@ -215,6 +227,7 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
     const close = d < (def.night && !def.far ? 80 : CLUE_NEAR)
     const farSeen = def.far && d < (def.night ? LIGHT_RANGE : CAIRN_SIGHT) && inSight(v, x, z, eye, c.x, c.z, def.night ? 3 : 1.5)
     if (!close && !farSeen) return
+    if (!seen(c.x, c.z, d, def.night ? 3 : 1)) return // near enough, but you haven't looked its way
     found = [...found, i]
     if (c.broken) {
       marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: 'Broken trail post', day: s.day, hour, clue: c.kind }]
@@ -229,7 +242,7 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
   let lightSeen = !!s.lightSeen
   if (night && !lightSeen) {
     const d = Math.hypot(v.goal.x - x, v.goal.z - z)
-    if (d < GOAL_LIGHT_RANGE && inSight(v, x, z, eye, v.goal.x, v.goal.z, 4)) {
+    if (d < GOAL_LIGHT_RANGE && inSight(v, x, z, eye, v.goal.x, v.goal.z, 4) && seen(v.goal.x, v.goal.z, d, 4)) {
       lightSeen = true
       marks = [...marks, { kind: 'light', x: v.goal.x, z: v.goal.z, label: 'A light in the dark', day: s.day, hour }]
       lines.push(`Far to the ${compassName(bearingTo(x, z, v.goal.x, v.goal.z))}, a light in the dark: ${GOALS[v.goal.kind].light}.`)
@@ -509,7 +522,7 @@ export function checkEnd(s: RunState): RunState {
  * farther when higher up, short at night), draws the trail, and finds clues. Returns the new state only if
  * clues were found (fog and trail are mutated in place), with the journal lines.
  */
-export function observe(v: Valley, s: RunState, x: number, z: number, eye: number, night: boolean, hour: number): { state: RunState; lines: string[] } {
+export function observe(v: Valley, s: RunState, x: number, z: number, eye: number, night: boolean, hour: number, view?: { x: number; z: number }): { state: RunState; lines: string[] } {
   if (s.status !== 'playing') return { state: s, lines: [] }
   const rel = (heightAt(v.map, x, z) - v.map.minHeight) / Math.max(1, v.map.maxHeight - v.map.minHeight)
   const radius = night ? 150 : 400 + rel * 300 + Math.min(300, eye * 15)
@@ -518,7 +531,7 @@ export function observe(v: Valley, s: RunState, x: number, z: number, eye: numbe
   // the trail on the map: a point every ~20 m
   const n = s.path.length
   if (n < 2 || Math.hypot(x - s.path[n - 2], z - s.path[n - 1]) > 20) s.path.push(x, z)
-  const spotted = spotClues(v, s, x, z, hour, night, eye)
+  const spotted = spotClues(v, s, x, z, hour, night, eye, view)
   if (!spotted.lines.length) return { state: spotted.state === s ? s : spotted.state, lines: [] }
   const stop: Stop = { kind: 'clue', message: spotted.lines.join(' ') }
   return { state: { ...spotted.state, log: [...spotted.state.log, stop] }, lines: spotted.lines }

@@ -42,7 +42,7 @@ interface Journey {
   /** Pitch (spot given) or pack up (null) the camp at tile-local (x, z). */
   setCamp: (spot: { x: number; z: number; quality: number; fire: boolean; verdict: string } | null) => void
   /** On foot: what the player sees from tile-local (x, z) (fog, trail, clues). Returns new journal lines, if any. */
-  observe: (localX: number, localZ: number, eye: number, night: boolean, hour: number) => string[]
+  observe: (localX: number, localZ: number, eye: number, night: boolean, hour: number) => string[] // view: runStore.view
   /** back to the map from the 3D scene; `local*` = player position in the tile, `seconds` = real time spent */
   leaveScene: (localX: number, localZ: number, seconds: number, climbed: boolean) => void
 }
@@ -107,7 +107,7 @@ export const useJourney = create<Journey>((set, get) => ({
   observe: (localX, localZ, eye, night, hour) => {
     const { valley, run, sceneCenter } = get()
     if (!valley || !run || !sceneCenter) return []
-    const o = observe(valley, run, sceneCenter.x + localX, sceneCenter.z + localZ, eye, night, hour)
+    const o = observe(valley, run, sceneCenter.x + localX, sceneCenter.z + localZ, eye, night, hour, runStore.getState().view)
     if (o.state !== run) set({ run: o.state })
     return o.lines
   },
