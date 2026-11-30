@@ -260,7 +260,7 @@ export default function MapView() {
       const k = e.key.toLowerCase()
       // the map is a tool: close it to walk on
       if (k === 'm' || k === 'x' || k === 'escape') enterScene()
-      else if (k === 'g' && new URLSearchParams(window.location.search).has('debug')) setEco((v) => !v)
+      else if (k === 'g' && new URLSearchParams(window.location.search).get('debug') === '1') setEco((v) => !v)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

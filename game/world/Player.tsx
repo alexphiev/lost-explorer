@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useKeyboardControls } from '@react-three/drei'
 import { Ecctrl, type EcctrlHandle } from 'ecctrl'
@@ -225,6 +225,7 @@ export default function Player({
   hazards,
   waterAt,
   scrubAt,
+  groundAt,
   streamAt,
   energy,
   health,
@@ -240,6 +241,8 @@ export default function Player({
   waterAt: (x: number, z: number) => number
   /** thorny scrub at tile-local (x, z): passable, but slow */
   scrubAt: (x: number, z: number) => boolean
+  /** what the ground is made of at tile-local (x, z): 0 grass/earth, 1 stones/gravel, 2 forest litter */
+  groundAt: (x: number, z: number) => number
   /** stream / river at local (x, z): fills `out` with its current */
   streamAt: (x: number, z: number, out: WaterSample) => boolean
   /** energy when the scene started (cold water drains it, see runStore.coldLoss) */
@@ -264,6 +267,9 @@ export default function Player({
   // ecctrl drives walking; climbing / mantling / swimming drive the body directly (toggled on mode changes only)
   const [ecctrlOn, setEcctrlOn] = useState(true)
   const bornAt = useRef(performance.now())
+  const framesSince = useRef(0)
+  // ?debug: scripted views never hurt the player
+  const noHurt = useMemo(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1', [])
   const s = useRef({
     mode: 'ground' as Mode,
     climb: 'terrain' as ClimbKind,
@@ -333,7 +339,7 @@ export default function Player({
     lastLog: -1,
   })
   const [, getKeys] = useKeyboardControls<Controls>()
-  const [debugLog] = useState(() => new URLSearchParams(window.location.search).has('debug'))
+  const [debugLog] = useState(() => new URLSearchParams(window.location.search).get('debug') === '1')
 
   useEffect(() => {
     cam.current?.setLookAt(spawn[0], spawn[1] + 3, spawn[2] - 8, spawn[0], spawn[1], spawn[2], false)
@@ -341,17 +347,19 @@ export default function Player({
 
   // ?debug=1: let scripts teleport the player (smoke checks of climbing / swimming)
   useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has('debug')) return
-    const w = window as unknown as { __bearingTeleport?: (x: number, z: number, yaw: number) => void }
-    w.__bearingTeleport = (x, z, yaw) => {
+    if (new URLSearchParams(window.location.search).get('debug') !== '1') return
+    const w = window as unknown as { __bearingTeleport?: (x: number, z: number, yaw: number, dist?: number, up?: number) => void }
+    w.__bearingTeleport = (x, z, yaw, dist, up) => {
       const rb = ecctrl.current?.body
       if (!rb) return
       s.current.forceGround = true
+      s.current.fallFromY = heightAt(terrain, x, z) + 1.3
+      s.current.airTime = 0
       rb.setTranslation({ x, y: heightAt(terrain, x, z) + 1.3, z }, true)
       rb.setLinvel({ x: 0, y: 0, z: 0 }, true)
       rb.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true)
       const y = heightAt(terrain, x, z) + 1.3
-      cam.current?.setLookAt(x - Math.sin(yaw) * 6, y + 2.5, z - Math.cos(yaw) * 6, x, y, z, false)
+      cam.current?.setLookAt(x - Math.sin(yaw) * (dist ?? 6), y + (up ?? 2.5), z - Math.cos(yaw) * (dist ?? 6), x, y, z, false)
     }
     return () => {
       delete w.__bearingTeleport
@@ -372,6 +380,7 @@ export default function Player({
     const e = ecctrl.current
     const rb = e?.body
     if (!e || !rb || !root.current) return
+    framesSince.current++
     const dt = Math.min(rawDt, 0.05)
     const g = s.current
     const time = st.clock.elapsedTime
@@ -643,7 +652,9 @@ export default function Player({
       g.steepTime = 0
       const cur = Math.max(0, health - run.injury)
       // the first seconds after appearing never hurt (settling onto the ground)
-      const d = performance.now() - bornAt.current < SPAWN_GRACE_MS ? 0 : Math.min(cur, Math.round(damage))
+      // grace: the first seconds AND the first frames (a slow machine can spend seconds on its first frames)
+      const settling = performance.now() - bornAt.current < SPAWN_GRACE_MS || framesSince.current < 180
+      const d = settling || noHurt ? 0 : Math.min(cur, Math.round(damage))
       g.fallDur = kind === 0 ? 1.5 + d * 0.03 : 1.4 + Math.min(1.6, d * 0.025)
       run.injury += d
       g.fallMsg = d > 0 ? `${msg}  ·  −${d} health` : msg
@@ -944,7 +955,9 @@ export default function Player({
       aud.speed = speed
       aud.grounded = grounded
       aud.wade = wade
-      aud.rock = (grounded && e!.standPoint.y > hC + 0.2) || slopeAt(terrain, P.x, P.z) > 0.55
+      const ground = groundAt(P.x, P.z)
+      aud.rock = (grounded && e!.standPoint.y > hC + 0.2) || slopeAt(terrain, P.x, P.z) > 0.55 || ground === 1
+      aud.litter = ground === 2
       g.amp = damp(g.amp, grounded ? clamp(speed / 0.5, 0, 1) : 0, 8, dt)
       const lift = (0.09 + 0.07 * runBlend + 0.04 * Math.max(0, grade) + 0.25 * wade) * g.amp
       const groundY = grounded ? e!.standPoint.y : hC

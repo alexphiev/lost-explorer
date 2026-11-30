@@ -65,3 +65,4 @@ Code hygiene
 - Levels with their own difficulty (days allowed, village distance, weather) instead of fixed seeds with the same rules.
 - Balance the levels with a bot playthrough (follow clues) instead of by hand; clue placement by visibility (put cairns where a viewpoint sees them).
 - Sound: real recorded samples (steps, water, birds) instead of synthesis; reverb in valleys; distant thunder with weather.
+- Gemini review (PR #43–#45), deferred: stream trunk/rock colliders around the player instead of ~55k static ones at load (measure first, see docs/webgpu-research.md); one shared chunk-tier timer for all vegetation layers and in-place geometry swap instead of remount; cache the debug ecotope map image; align ecology.site water test with the EcoGrid one; drop the leftover decor.shrubs layer if it doubles the flora shrubs; one Vegetation mount for ground cover without the tree species and materials; fixed-capacity instanced meshes for streamed ground layers.

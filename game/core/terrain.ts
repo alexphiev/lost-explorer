@@ -72,7 +72,11 @@ export function fbm(noise: (x: number, y: number) => number, x: number, z: numbe
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
-export function createHeightField(seed: string): HeightField {
+/** The kind of land a level is set in: a mountain valley (gorges, ridges) or a lowland river plain (gentle, wet). */
+export type Geography = 'mountain' | 'lowland'
+
+export function createHeightField(seed: string, geo: Geography = 'mountain'): HeightField {
+  const low = geo === 'lowland'
   const rng = makeRng(seed, 'terrain')
   const hills = createNoise2D(rng)
   const valleys = createNoise2D(rng)
@@ -95,14 +99,16 @@ export function createHeightField(seed: string): HeightField {
       nz: Math.cos(angle),
       // the first ridge passes near the start so the 3D scene has relief
       offset: (rng() - 0.5) * (i === 0 ? 600 : 3000),
-      height: 55 + rng() * 40,
+      height: (55 + rng() * 40) * (low ? 0.22 : 1),
       width: 100 + rng() * 70,
     }
   })
 
   const rawHeight = (x: number, z: number) => {
     // Large-scale relief (kilometres) + rolling hills
-    let h = 120 + 70 * fbm(macro, x / 1800, z / 1800, 3) + 35 * fbm(hills, x / 350, z / 350, 4)
+    let h = low
+      ? 60 + 22 * fbm(macro, x / 2200, z / 2200, 3) + 9 * fbm(hills, x / 420, z / 420, 4)
+      : 120 + 70 * fbm(macro, x / 1800, z / 1800, 3) + 35 * fbm(hills, x / 350, z / 350, 4)
     h -= TILT * (x * ex + z * ez)
 
     for (const r of ridges) {
@@ -114,10 +120,10 @@ export function createHeightField(seed: string): HeightField {
 
     // Valleys: broad U-shaped troughs along the zero-lines of a low-frequency noise
     const vt = Math.min(1, Math.abs(valleys(x / 450, z / 450)) / 0.35)
-    h -= 22 * (1 - vt * vt * (3 - 2 * vt))
+    h -= (low ? 7 : 22) * (1 - vt * vt * (3 - 2 * vt))
 
     // Small bumps
-    h += 2.5 * detail(x / 35, z / 35)
+    h += (low ? 1.2 : 2.5) * detail(x / 35, z / 35)
     return h
   }
 
@@ -133,7 +139,7 @@ export function createHeightField(seed: string): HeightField {
     if (lakeCache.has(key)) return lakeCache.get(key)!
     const r = makeRng(seed, `lake:${cx}:${cz}`)
     let lake: Lake | null = null
-    if (r() < 0.8) {
+    if (r() < (low ? 0.97 : 0.8)) {
       const x = (cx + 0.15 + r() * 0.7) * LAKE_CHUNK
       const z = (cz + 0.15 + r() * 0.7) * LAKE_CHUNK
       const radius = 35 + r() * 85
@@ -204,8 +210,8 @@ export function createHeightField(seed: string): HeightField {
   const moisture = (x: number, z: number) => {
     const m = 0.5 + 0.5 * fbm(wet, x / 260 + 40, z / 260 - 17, 3)
     // low ground is wetter
-    const low = 1 - clamp01((height(x, z) - 40) / 220)
-    return clamp01(m * 0.75 + low * low * 0.35)
+    const lowGround = 1 - clamp01((height(x, z) - 40) / 220)
+    return clamp01(m * 0.75 + lowGround * lowGround * 0.35 + (low ? 0.12 : 0))
   }
 
   const scrubNoise = createNoise2D(makeRng(seed, 'scrub'))

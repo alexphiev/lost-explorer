@@ -23,7 +23,7 @@ import type { Point, Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
 import Terrain from './Terrain'
-import Vegetation, { rockSquash, ROCK_SINK, TREE_SINK } from './Vegetation'
+import Vegetation, { CON_DEAD, CON_DWARF, ROCK_SINK, ROCK_STONE, TREE_SINK, rockHalf, rockRadius } from './Vegetation'
 import Player, { CLIMB_STRIDE, HAZARD_STRIDE, keyboardMap, type PlayerHud } from './Player'
 import Water from './Water'
 import SoundScape from './SoundScape'
@@ -166,7 +166,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   }, [active])
   const ground = useMemo(() => {
     const g = placeGround(world.terrain, valley.field, valley.seed, near, world.grid.at)
-    return { conifers: [], broadleaves: [], rocks: [], bushes: g.bushes, grass: g.grass, flowers: g.flowers }
+    return { conifers: [], broadleaves: [], rocks: [], bushes: g.bushes, grass: g.grass, flowers: g.flowers, reeds: g.reeds }
   }, [world, valley, near])
   const decor = useMemo(() => placeDecor(world.terrain, valley.field, valley.seed, near, world.grid.at), [world, valley, near])
   // trees and rocks the player can touch: only those around (the frame loop scans these lists)
@@ -189,9 +189,9 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       out[o++] = y1
       out[o++] = r
     }
-    for (const it of v.conifers) add(it.x, it.z, it.y + 1.3 * it.scale, it.y + 8.2 * it.scale, 1.5 * it.scale)
+    for (const it of v.conifers) if (it.sp !== CON_DEAD && it.sp !== CON_DWARF) add(it.x, it.z, it.y + 1.3 * it.scale, it.y + 8.2 * it.scale, 1.5 * it.scale)
     for (const it of v.broadleaves) add(it.x, it.z, it.y + 2.2 * it.scale, it.y + 6.3 * it.scale, 2.0 * it.scale)
-    for (const it of v.rocks) add(it.x, it.z, it.y - it.scale, it.y + it.scale * 0.6, it.scale * 0.9)
+    for (const it of v.rocks) if (it.sp !== ROCK_STONE) add(it.x, it.z, it.y - it.scale, it.y - ROCK_SINK * it.scale + rockHalf(it), rockRadius(it))
     return out
   }, [nearVeg])
 
@@ -352,6 +352,10 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     (x: number, z: number) => valley.field.scrub(x + world.terrain.centerX, z + world.terrain.centerZ),
     [valley, world],
   )
+  const groundAt = useCallback((x: number, z: number) => {
+    const e = world.grid.at(x, z)
+    return e === 'scree' || e === 'outcrop' || e === 'riverside' ? 1 : e === 'conifer' || e === 'beech' || e === 'birch' ? 2 : 0
+  }, [world])
   const streamAt = useCallback(
     (x: number, z: number, out: WaterSample) => valley.field.stream(x + world.terrain.centerX, z + world.terrain.centerZ, out),
     [valley, world],
@@ -371,9 +375,9 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       out[o++] = type
     }
     // rocks: climbing radius = collider radius + capsule radius + a little air
-    for (const it of v.rocks) add(it.x, it.z, it.y, it.y - ROCK_SINK * it.scale + it.scale * rockSquash(it) * 0.85, it.scale * 0.8 + 0.35, 0)
+    for (const it of v.rocks) if (it.sp !== ROCK_STONE) add(it.x, it.z, it.y, it.y - ROCK_SINK * it.scale + rockHalf(it), rockRadius(it) + 0.35, 0)
     // trees: hug the trunk (collisions are off while climbing a tree); perch just under the top so the head pokes out
-    for (const it of v.conifers) add(it.x, it.z, it.y, it.y + (7.4 - TREE_SINK) * it.scale - 1.3, it.scale * 0.2 + 0.28, 1)
+    for (const it of v.conifers) if (it.sp !== CON_DWARF) add(it.x, it.z, it.y, it.y + (7.4 - TREE_SINK) * it.scale - 1.3, it.scale * 0.2 + 0.28, 1)
     for (const it of v.broadleaves) add(it.x, it.z, it.y, it.y + (5.6 - TREE_SINK) * it.scale - 1.4, it.scale * 0.25 + 0.28, 1)
     return out
   }, [nearVeg])
@@ -395,9 +399,12 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       out[o++] = az
       out[o++] = half
     }
-    for (const it of v.conifers) add(it.x, it.z, it.y, it.y + 4 * it.scale, 0.7 * it.scale, 0, 0, 0, 0)
+    for (const it of v.conifers) {
+      const r = it.sp === CON_DWARF ? 1.1 : it.sp === CON_DEAD ? 0.35 : 0.7
+      add(it.x, it.z, it.y, it.y + (it.sp === CON_DWARF ? 2 : 4) * it.scale, r * it.scale, 0, 0, 0, 0)
+    }
     for (const it of v.broadleaves) add(it.x, it.z, it.y, it.y + 3 * it.scale, 0.35 * it.scale, 0, 0, 0, 0)
-    for (const it of v.rocks) add(it.x, it.z, it.y, it.y - ROCK_SINK * it.scale + it.scale * rockSquash(it) * 0.85, it.scale * 0.8, 1, 0, 0, 0)
+    for (const it of v.rocks) if (it.sp !== ROCK_STONE) add(it.x, it.z, it.y, it.y - ROCK_SINK * it.scale + rockHalf(it), rockRadius(it), 1, 0, 0, 0)
     for (const it of d.stumps) add(it.x, it.z, it.y, it.y + 0.5 * it.scale, 0.42 * it.scale, 2, 0, 0, 0)
     for (const it of d.logs) add(it.x, it.z, it.y, it.y + 2 * LOG_R * it.scale, LOG_R * it.scale, 3, Math.cos(it.rotation), -Math.sin(it.rotation), LOG_HALF * it.scale)
     return out
@@ -405,9 +412,9 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
 
   // ?debug=1: expose the tile to scripts (find a tree, a rock, a cliff, a lake)
   useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has('debug')) return
+    if (new URLSearchParams(window.location.search).get('debug') !== '1') return
     const w = window as unknown as { __bearingWorld?: unknown }
-    w.__bearingWorld = { climbables, waterAt, height: (x: number, z: number) => heightAt(world.terrain, x, z), player: runStore.getState().playerPosition, sun: SUN_DIR }
+    w.__bearingWorld = { eco: world.grid.at, goal: { x: valley.goal.x, z: valley.goal.z }, clues: valley.clues, climbables, waterAt, height: (x: number, z: number) => heightAt(world.terrain, x, z), player: runStore.getState().playerPosition, sun: SUN_DIR }
     return () => {
       delete w.__bearingWorld
     }
@@ -467,6 +474,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
               climbables={climbables}
               waterAt={waterAt}
               scrubAt={scrubAt}
+              groundAt={groundAt}
               streamAt={streamAt}
               energy={startEnergy}
               health={startHealth}

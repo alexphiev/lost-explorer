@@ -2,7 +2,7 @@
  * Procedural sounds for the 3D scene (Web Audio, no files): footsteps by ground, splashes and strokes,
  * running water, wind and birds. One engine per scene; everything goes through a master gain (mute).
  */
-export type Surface = 'grass' | 'rock' | 'water'
+export type Surface = 'grass' | 'rock' | 'water' | 'litter'
 
 export interface SoundEngine {
   ctx: AudioContext
@@ -81,6 +81,11 @@ export function createSoundEngine(muted: boolean): SoundEngine {
       const jitter = 0.85 + Math.random() * 0.3
       if (surface === 'water') {
         burst(t, 0.25, 'lowpass', 600 * jitter, 1.5, 0.6 * v)
+      } else if (surface === 'litter') {
+        // dry leaves and needles: a light, crackly crunch
+        burst(t, 0.11, 'highpass', 2600 * jitter, 0.7, 0.22 * v)
+        burst(t + 0.015, 0.08, 'bandpass', 4200 * jitter, 2, 0.12 * v)
+        thump(t, 70 * jitter, 0.08 * v)
       } else if (surface === 'rock') {
         burst(t, 0.07, 'bandpass', 2200 * jitter, 2.5, 0.35 * v)
         thump(t, 110 * jitter, 0.25 * v)

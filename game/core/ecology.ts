@@ -86,8 +86,9 @@ export function createEcology(seed: string, field: HeightField): Ecology {
   const classify = (s: Site, x: number, z: number): Ecotope => {
     if (s.water === 0) return 'water'
     if (field.scrub(x, z)) return 'scrub'
-    if (s.slope > 1.0 || (s.slope > 0.7 && s.convex > 3)) return 'outcrop'
-    if (s.slope > 0.62) return 'scree'
+    if (s.slope > 1.1 || (s.slope > 0.8 && s.convex > 3)) return 'outcrop'
+    // steep slopes stay wooded down low; loose scree only up high
+    if (s.slope > 0.7 && s.h > 0.4) return 'scree'
     if (s.water <= 14 && s.slope < 0.35) return 'riverside'
     if (s.moisture > 0.74 && s.slope < 0.12 && s.convex < 0.3) return 'bog'
     if (s.h > 0.62) return 'alpine'

@@ -4,7 +4,7 @@ import { useRapier } from '@react-three/rapier'
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Decor as DecorData, Instance } from '@/game/core/placement'
-import { windMaterial } from '@/game/render/tsl/wind'
+import { windMaterial, plantMaterial } from '@/game/render/tsl/wind'
 
 function painted(geo: THREE.BufferGeometry, hex: string, y = 0, x = 0, z = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo
@@ -193,8 +193,8 @@ export default function Decor({ data }: { data: DecorData }) {
   const geos = useMemo(makeGeometries, [])
   const mats = useMemo(
     () => ({
-      fern: windMaterial(0.12, 0.7),
-      shrub: windMaterial(0.08, 1),
+      fern: plantMaterial(0.12, 0.7),
+      shrub: plantMaterial(0.08, 1, 1.4),
       solid: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     }),
     [],

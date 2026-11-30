@@ -47,3 +47,16 @@ export function bushMaterial() {
   mat.positionNode = (mat.positionNode as typeof positionLocal).add(vec3(away.x.add(shake), lean.mul(-0.35), away.y.add(shake.mul(0.7))))
   return mat
 }
+
+/** Small plants (grass, flowers, ferns, shrubs): sway in the wind and bend away from the player's legs. */
+export function plantMaterial(strength: number, height: number, reach = 1.1) {
+  const mat = windMaterial(strength, height)
+  const rawY = attribute<'vec3'>('position', 'vec3').y
+  const bend = clamp(rawY.div(height), 0, 1)
+  const off = vec2(positionLocal.x.sub(brushPlayer.x), positionLocal.z.sub(brushPlayer.z))
+  const d = off.length().add(0.01)
+  const near = smoothstep(reach, 0.1, d).mul(smoothstep(2, 0, positionLocal.y.sub(brushPlayer.y).abs()))
+  const away = off.div(d).mul(near.mul(bend).mul(height * 0.6))
+  mat.positionNode = (mat.positionNode as typeof positionLocal).add(vec3(away.x, near.mul(bend).mul(-height * 0.25), away.y))
+  return mat
+}

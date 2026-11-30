@@ -26,11 +26,31 @@ const ECO_GROUND: Partial<Record<Ecotope, [THREE.Color, number]>> = {
   alpine: [new THREE.Color('#a6a27c'), 0.35],
   scree: [new THREE.Color('#9a958c'), 0.7],
   outcrop: [new THREE.Color('#8a857c'), 0.5],
-  riverside: [new THREE.Color('#9e9480'), 0.45],
+  riverside: [new THREE.Color('#8f9070'), 0.25],
   bog: [new THREE.Color('#646436'), 0.5],
   scrub: [new THREE.Color('#5c5a34'), 0.35],
 }
 const ecoTint = new THREE.Color()
+const vcol = new THREE.Color()
+const sumC = new THREE.Color()
+/** average ecotope ground colour and weight around (x, z) */
+function ecoBlend(grid: EcoGrid, x: number, z: number, out: THREE.Color): number {
+  sumC.setRGB(0, 0, 0)
+  let w = 0
+  let n = 0
+  for (const [dx, dz] of [[-5, -5], [5, -5], [-5, 5], [5, 5], [0, 0]]) {
+    const e = ECO_GROUND[grid.at(x + dx, z + dz)]
+    n++
+    if (!e) continue
+    sumC.r += e[0].r * e[1]
+    sumC.g += e[0].g * e[1]
+    sumC.b += e[0].b * e[1]
+    w += e[1]
+  }
+  if (w === 0) return 0
+  out.setRGB(sumC.r / w, sumC.g / w, sumC.b / w)
+  return w / n
+}
 
 const smooth = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
@@ -83,30 +103,26 @@ function buildGeometry(t: TerrainData, ix0: number, iz0: number, count: number, 
     // rock: warm/cool strata bands, darker in steep faces
     const band = 0.5 + 0.5 * Math.sin(y * 0.35 + Math.sin(a.x * 0.01) * 2)
     rock.copy(ROCK_WARM).lerp(ROCK_COOL, band * 0.8).lerp(ROCK_DARK, smooth(0.5, 0.8, slope) * 0.6)
+    // faceted cliffs: each face a little lighter or darker, cracks darker
+    rock.offsetHSL(0, 0, (hash - 0.5) * 0.14 - (hash > 0.85 ? 0.08 : 0))
 
-    if (grid) {
-      // the ecotope colours the ground (a little dithered so cells don't show)
-      const cx = (a.x + b.x + c.x) / 3 + (hash - 0.5) * 6
-      const cz = (a.z + b.z + c.z) / 3 + (hash - 0.5) * 6
-      const e = ECO_GROUND[grid.at(cx, cz)]
-      if (e) {
-        ecoTint.copy(e[0])
-        grass.lerp(ecoTint, e[1] * (0.8 + hash * 0.4))
-      }
-      // wet gravel right at the water's edge
-      const w = grid.waterAt(cx, cz)
-      if (w > 0 && w <= 8 && slope < 0.3) grass.lerp(ECO_GROUND.riverside![0], 0.5)
-    }
-    color.copy(grass).lerp(rock, smooth(0.22, 0.38, slope + (hash - 0.5) * 0.06))
+    const rockAmt = smooth(0.22, 0.38, slope + (hash - 0.5) * 0.06)
+    color.copy(grass).lerp(rock, rockAmt)
     color.offsetHSL((hash - 0.5) * 0.012, 0, (hash - 0.5) * 0.05)
 
     for (const v of [a, b, c]) {
       pos[p] = v.x
       pos[p + 1] = v.y
       pos[p + 2] = v.z
-      col[p] = color.r
-      col[p + 1] = color.g
-      col[p + 2] = color.b
+      vcol.copy(color)
+      // the ecotope tints the ground per vertex, averaged over ±5 m: soft transitions, no grid blocks
+      if (grid) {
+        const w = ecoBlend(grid, v.x, v.z, ecoTint)
+        if (w > 0) vcol.lerp(ecoTint, w * (1 - rockAmt) * (0.85 + hash * 0.3))
+      }
+      col[p] = vcol.r
+      col[p + 1] = vcol.g
+      col[p + 2] = vcol.b
       p += 3
     }
   }

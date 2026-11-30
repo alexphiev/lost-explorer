@@ -83,7 +83,7 @@ export default function SoundScape({ field, tile, active, getHour }: { field: He
     if (!e) return
     const crossed = (prev < 0.5 && a.phase >= 0.5) || a.phase < prev - 0.3
     if (!crossed) return
-    if (a.mode === 0 && a.grounded && a.speed > 0.4) e.step(a.wade > 0.08 ? 'water' : a.rock ? 'rock' : 'grass', clamp01((a.speed - 1) / 4))
+    if (a.mode === 0 && a.grounded && a.speed > 0.4) e.step(a.wade > 0.08 ? 'water' : a.rock ? 'rock' : a.litter ? 'litter' : 'grass', clamp01((a.speed - 1) / 4))
     else if (a.mode === 2 && a.speed > 0.1) e.stroke(clamp01(a.speed / 1.5))
     else if (a.mode === 1) e.step('rock', 0)
   })

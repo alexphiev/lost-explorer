@@ -66,7 +66,7 @@ export function buildEcoGrid(t: Terrain, field: HeightField, ecology: Ecology): 
       s.slope = slopeAt(t, x, z)
       s.moisture = moistureAt(t, x, z)
       const dz = (heightAt(t, x, z + 4) - heightAt(t, x, z - 4)) / 8
-      s.sun = s.slope > 0.03 ? -dz / s.slope : 0
+      s.sun = s.slope > 0.03 ? Math.max(-1, Math.min(1, -dz / s.slope)) : 0
       let ring = 0
       for (let a = 0; a < 6; a++) ring += heightAt(t, x + Math.cos(a * 1.047) * 20, z + Math.sin(a * 1.047) * 20)
       s.convex = h0 - ring / 6
@@ -105,17 +105,17 @@ interface Recipe<K extends string> {
 }
 
 const CONIFER_RECIPES: Recipe<Conifer>[] = [
-  { kind: 'spruce', perHa: { conifer: 120, beech: 10, edge: 14, birch: 8, alpine: 3 }, cluster: 7, spread: 14, scale: [0.6, 1.45], gap: 2.6 },
-  { kind: 'fir', perHa: { conifer: 40, beech: 6 }, cluster: 4, spread: 10, scale: [0.8, 1.4], gap: 3 },
+  { kind: 'spruce', perHa: { conifer: 210, beech: 14, edge: 18, birch: 10, alpine: 3 }, cluster: 7, spread: 14, scale: [0.6, 1.45], gap: 2.6 },
+  { kind: 'fir', perHa: { conifer: 55, beech: 8 }, cluster: 4, spread: 10, scale: [0.8, 1.4], gap: 3 },
   { kind: 'pine', perHa: { conifer: 8, meadow: 0.6, scree: 1.5, outcrop: 3, bog: 3, alpine: 2 }, cluster: 2, spread: 12, scale: [0.7, 1.3], gap: 3 },
   { kind: 'larch', perHa: { alpine: 9, conifer: 4, scree: 1.5 }, cluster: 3, spread: 12, scale: [0.7, 1.2], gap: 3 },
   { kind: 'dead', perHa: { conifer: 4, beech: 1.5, bog: 2, alpine: 1 }, cluster: 1, spread: 1, scale: [0.7, 1.2], gap: 3 },
   { kind: 'dwarfPine', perHa: { alpine: 22, outcrop: 4, scree: 4 }, cluster: 5, spread: 8, scale: [0.35, 0.6], gap: 1.6 },
 ]
 const BROADLEAF_RECIPES: Recipe<Broadleaf>[] = [
-  { kind: 'beech', perHa: { beech: 75, edge: 12, conifer: 4, meadow: 0.8 }, cluster: 6, spread: 16, scale: [0.7, 1.5], gap: 3.2 },
+  { kind: 'beech', perHa: { beech: 130, edge: 16, conifer: 6, meadow: 0.8 }, cluster: 6, spread: 16, scale: [0.7, 1.5], gap: 3.2 },
   { kind: 'oak', perHa: { beech: 9, meadow: 1.4, edge: 4 }, cluster: 2, spread: 14, scale: [0.9, 1.6], gap: 4 },
-  { kind: 'birch', perHa: { birch: 65, edge: 14, bog: 6, beech: 5, meadow: 0.8 }, cluster: 6, spread: 10, scale: [0.6, 1.2], gap: 2.2 },
+  { kind: 'birch', perHa: { birch: 110, edge: 16, bog: 6, beech: 6, meadow: 0.8 }, cluster: 6, spread: 10, scale: [0.6, 1.2], gap: 2.2 },
   { kind: 'alder', perHa: { riverside: 28, birch: 6, bog: 3 }, cluster: 4, spread: 9, scale: [0.7, 1.2], gap: 2.6 },
   { kind: 'willow', perHa: { riverside: 14 }, cluster: 2, spread: 8, scale: [0.8, 1.3], gap: 3 },
 ]
