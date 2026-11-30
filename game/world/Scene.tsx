@@ -85,6 +85,20 @@ function WarmUp({ onReady }: { onReady: () => void }) {
   return null
 }
 
+/** ?debug=1: the three.js scene, camera and renderer on window.__bearingThree (inspection from the console / tests). */
+function DebugThree() {
+  const { scene, camera, gl } = useThree()
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('debug') !== '1') return
+    const w = window as unknown as { __bearingThree?: unknown }
+    w.__bearingThree = { scene, camera, gl }
+    return () => {
+      delete w.__bearingThree
+    }
+  }, [scene, camera, gl])
+  return null
+}
+
 /** Frame rate, frame time, draw calls and triangles, written into a DOM node twice a second (no re-render). */
 function PerfProbe({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
   const acc = useRef({ frames: 0, since: 0, worst: 0, last: 0, draws: 0, tris: 0 })
@@ -537,6 +551,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       >
         <Heading target={compass} />
         <PerfProbe target={perf} />
+        <DebugThree />
         <color attach="background" args={[HAZE_COOL]} />
         <DaylightFog mistHeight={t.minHeight + (t.maxHeight - t.minHeight) * 0.15} />
         <Daylight getHour={getHour} />
