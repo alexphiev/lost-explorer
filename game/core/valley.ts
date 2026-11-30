@@ -1,4 +1,5 @@
 import { makeRng } from './rng'
+import { createEcology, type Ecology } from './ecology'
 import { DEFAULT_SPEC, type LevelSpec } from './levels'
 import type { ClueKind, GoalKind } from './goals'
 import { createHeightField, heightAt, sampleTerrain, slopeAt, type HeightField, type Terrain } from './terrain'
@@ -25,6 +26,8 @@ export interface Valley {
   trail?: Point[]
   /** journal line at the start (level design), instead of the goal's own */
   intro?: string
+  /** what grows where (scenery) */
+  ecology: Ecology
   /** named features drawn on the map once seen: summits and lakes */
   landmarks: Landmark[]
 }
@@ -137,7 +140,7 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   const goal = placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
   const trail = spec.trail ? layTrail(site, goal) : undefined
   const clues = trail ? waymarks(trail) : placeClues(site, seed, spec, goal, parent)
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, landmarks: findLandmarks(field, map) }
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**

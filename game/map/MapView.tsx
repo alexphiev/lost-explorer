@@ -8,7 +8,7 @@ import { FOG_UNSEEN, fogAt } from '@/game/core/viewshed'
 import { GOALS } from '@/game/core/goals'
 import { randomSeed } from '@/game/core/rng'
 import { formatDuration } from '@/game/state/save'
-import { renderMap } from './renderMap'
+import { renderEcology, renderMap } from './renderMap'
 import { drawMarker, MARKER_NAME, type MarkerKind } from './markers'
 
 interface Hit {
@@ -64,6 +64,8 @@ export default function MapView() {
   const hits = useRef<Hit[]>([])
   const [hover, setHover] = useState<Hit | null>(null)
   const [size, setSize] = useState(600)
+  // debug: ?debug=1 then G shows the ecotope map
+  const [eco, setEco] = useState(false)
 
   useEffect(() => {
     const onResize = () => {
@@ -89,7 +91,8 @@ export default function MapView() {
     const off = offRef.current
     const octx = off.getContext('2d')!
     const img = octx.createImageData(n, n)
-    renderMap(valley, run.fog, img)
+    if (eco) renderEcology(valley, img)
+    else renderMap(valley, run.fog, img)
     octx.putImageData(img, 0, 0)
 
     const dpr = window.devicePixelRatio || 1
@@ -223,7 +226,7 @@ export default function MapView() {
     ctx.restore()
 
     hits.current = found
-  }, [valley, run, bearing, size])
+  }, [valley, run, bearing, size, eco])
 
   const onClick = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -257,6 +260,7 @@ export default function MapView() {
       const k = e.key.toLowerCase()
       // the map is a tool: close it to walk on
       if (k === 'm' || k === 'x' || k === 'escape') enterScene()
+      else if (k === 'g' && new URLSearchParams(window.location.search).has('debug')) setEco((v) => !v)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
