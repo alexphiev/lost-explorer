@@ -12,7 +12,13 @@ import MapView from '@/game/map/MapView'
 // three/webgpu only loads when the player first goes on foot
 const Scene = dynamic(() => import('@/game/world/Scene'), {
   ssr: false,
-  loading: () => <p className="p-4 text-amber-950">Walking into the valley…</p>,
+  loading: () => (
+    <div className="flex h-full min-h-[50vh] w-full items-center justify-center">
+      <p className="rounded-md border border-amber-200/40 bg-[#3b2a1a]/90 px-5 py-3 font-serif text-base text-amber-50 shadow-lg">
+        Walking into the valley…
+      </p>
+    </div>
+  ),
 })
 
 const FOG_LENGTH = (MAP_SEGMENTS + 1) * (MAP_SEGMENTS + 1)
