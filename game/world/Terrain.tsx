@@ -81,8 +81,27 @@ function buildGeometry(t: TerrainData, ix0: number, iz0: number, count: number, 
   const color = new THREE.Color()
   let p = 0
 
-  const vx = (ix: number, iz: number, out: THREE.Vector3) =>
-    out.set(ix * cell - t.size / 2, t.heights[iz * n + ix], iz * cell - t.size / 2)
+  // Coarse chunks skip vertices: a stream or a narrow river bed between two of them was filled in, so far water
+  // sank under the ground and popped back as you came closer. Near water, a coarse vertex takes the lowest
+  // height around it, keeping the bed open.
+  const r = step >> 1
+  const heightOf = (ix: number, iz: number) => {
+    const h = t.heights[iz * n + ix]
+    if (step === 1 || !grid) return h
+    let wet = false
+    for (let dz = -r; dz <= r && !wet; dz += r) {
+      for (let dx = -r; dx <= r && !wet; dx += r) {
+        if (grid.at((ix + dx) * cell - t.size / 2, (iz + dz) * cell - t.size / 2) === 'water') wet = true
+      }
+    }
+    if (!wet) return h
+    let m = h
+    for (let jz = Math.max(0, iz - r); jz <= Math.min(n - 1, iz + r); jz++) {
+      for (let jx = Math.max(0, ix - r); jx <= Math.min(n - 1, ix + r); jx++) m = Math.min(m, t.heights[jz * n + jx])
+    }
+    return m
+  }
+  const vx = (ix: number, iz: number, out: THREE.Vector3) => out.set(ix * cell - t.size / 2, heightOf(ix, iz), iz * cell - t.size / 2)
 
   const pushTri = (moist: number) => {
     ab.subVectors(b, a)

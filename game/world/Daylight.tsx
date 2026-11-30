@@ -39,6 +39,10 @@ export default function Daylight({ getHour }: { getHour: () => number }) {
     s.frustumCulled = false
     // the sky is drawn at the far plane: keep the haze off it, or it turns uniformly white
     s.material.fog = false
+    // drawn first and behind everything without a depth test: its z = w trick puts it at the far plane only with a
+    // standard depth buffer, and we use a reversed one (see renderer.ts)
+    s.material.depthTest = false
+    s.renderOrder = -1
     // clear mountain air: blue sky, visible sun disc, a few clouds
     s.turbidity.value = 2.4
     s.rayleigh.value = 1.1
