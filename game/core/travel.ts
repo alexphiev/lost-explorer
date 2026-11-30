@@ -17,7 +17,9 @@ export const minutesLeft = (s: { day: number; hour: number; start: number; reste
  * reserve. The reserve wears down slowly (a share of every effort, plus hunger) and only rest at a camp or food
  * restores it. Rates per real minute; negative = recovery.
  */
-export const STAMINA = { idle: -8, walk: -3, run: 14, uphill: 12 /* per m/s of climb on foot */, climb: 16, swim: 10 }
+export const STAMINA = { idle: -60, walk: -25, run: 14, uphill: 12 /* per m/s of climb on foot */, climb: 16, swim: 10 }
+/** seconds after an effort before energy starts coming back (as in most games) */
+export const STAMINA_REGEN_DELAY = 1.2
 export const RESERVE_WEAR = 0.2 // share of the energy spent by effort that the reserve loses too
 export const RESERVE_HUNGER_PER_MIN = 0.3
 /** A rest at the camp: one game hour (it doesn't count against the level's time limit) for this much energy. */

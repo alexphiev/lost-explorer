@@ -11,7 +11,7 @@ import { runStore } from '@/game/state/run'
 import { brushPlayer, brushSpeed } from '@/game/render/tsl/wind'
 import { bodyDropFor, footAlongCycle, HIP_Y, solveLeg, solveLimb, createLimbAngles, slopeSpeedFactor, strideLength, THIGH, type FootTarget, type LegAngles } from './gait'
 import { climbPose, createPose, fallPose, mantlePose, scrambleArms, swimPose } from './poses'
-import { HURT, RESERVE_WEAR, STAMINA } from '@/game/core/travel'
+import { HURT, RESERVE_WEAR, STAMINA, STAMINA_REGEN_DELAY } from '@/game/core/travel'
 
 export type Controls = 'forward' | 'backward' | 'leftward' | 'rightward' | 'jump' | 'run'
 
@@ -329,6 +329,7 @@ export default function Player({
     // falls
     fallT: 0,
     fallDur: 1.6,
+    regenWait: 0, // s before energy comes back after an effort
     fallKind: 0, // 0 trip forward, 1 crumple (hard landing), 2 tumble (rolls down a steep slope)
     fallVx: 0,
     fallVz: 0,
@@ -437,7 +438,8 @@ export default function Player({
     if (spend > 0) {
       run.fatigue += spend
       run.reserveLoss += spend * RESERVE_WEAR
-    } else {
+      g.regenWait = STAMINA_REGEN_DELAY
+    } else if ((g.regenWait -= rawDt) <= 0) {
       // recover, never above the reserve: energy − coldLoss − fatigue ≤ reserve − reserveLoss − coldLoss
       run.fatigue = Math.max(energy - reserve + run.reserveLoss, run.fatigue + spend)
     }
