@@ -897,8 +897,9 @@ export default function Player({
       }
       const pitch = (heightAt(terrain, P.x + fwd.x * 0.6, P.z + fwd.z * 0.6) - heightAt(terrain, P.x - fwd.x * 0.6, P.z - fwd.z * 0.6)) / 1.2
       const steepness = clamp((Math.abs(pitch) - 0.35) / 0.35, 0, 1)
-      // facing up ground steeper than ~25°: hands down, on all fours (up to ~40°; steeper is climbing proper)
-      const scramble = clamp((pitch - 0.45) / 0.35, 0, 1)
+      // 25–30° is still walked upright (leaning in); hands come down from ~35°, fully on all fours by ~42°,
+      // where climbing proper takes over
+      const scramble = clamp((pitch - 0.7) / 0.2, 0, 1)
       if (scramble > 0.6 && hv > 0.3 && !prompt) prompt = 'Scrambling up on all fours'
       // wading: water between the feet and the chest
       const wade = water > -Infinity ? clamp((water - feet) / 1.2, 0, 1) : 0

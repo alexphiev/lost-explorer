@@ -59,7 +59,7 @@ export function climbPose(pitch: number, sway: number, out: Pose) {
 
 /** Scrambling on a steep walkable slope (25–40°): crouched, hands brushing the slope ahead. */
 /**
- * Scrambling up steep ground (~25–40°) on all fours: the torso bends down toward the slope and the hands reach
+ * Scrambling up steep ground (~35–42°) on all fours: the torso bends down toward the slope and the hands reach
  * up it in turn, each with the opposite leg (a crawl). `amount` 0..1 blends it in.
  */
 export function scrambleArms(phase: number, amount: number, out: Pose) {
