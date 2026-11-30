@@ -9,6 +9,16 @@ import { atmosphereFog } from '@/game/render/tsl/atmosphere'
 import { createSunState, sunState } from './sunState'
 
 const DISTANCE = 150
+const SHADOW_HALF = 45 // metres: the shadow map covers 90 m around the player
+const SHADOW_MAP = 2048
+const TEXEL = (SHADOW_HALF * 2) / SHADOW_MAP
+/** how dark shadows get (1 = full): softer, the sky's light still reaches into them */
+const SHADOW_STRENGTH = 0.62
+const lx = new THREE.Vector3()
+const ly = new THREE.Vector3()
+const lz = new THREE.Vector3()
+const UP = new THREE.Vector3(0, 1, 0)
+const snapped = new THREE.Vector3()
 const SRGB = THREE.SRGBColorSpace
 
 /** Shared mutable fog inputs, updated every frame by <Daylight>. */
@@ -54,12 +64,13 @@ export default function Daylight({ getHour }: { getHour: () => number }) {
   useEffect(() => {
     const l = sun.current
     if (!l) return
-    l.shadow.mapSize.set(2048, 2048)
+    l.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
+    l.shadow.intensity = SHADOW_STRENGTH
     const cam = l.shadow.camera
-    cam.left = -45
-    cam.right = 45
-    cam.top = 45
-    cam.bottom = -45
+    cam.left = -SHADOW_HALF
+    cam.right = SHADOW_HALF
+    cam.top = SHADOW_HALF
+    cam.bottom = -SHADOW_HALF
     cam.near = 1
     cam.far = 400
     cam.updateProjectionMatrix()
@@ -71,9 +82,19 @@ export default function Daylight({ getHour }: { getHour: () => number }) {
     if (!l || !hl) return
     const s = sunState(getHour(), state)
 
+    // the shadow camera follows the player in whole shadow-map texels (in the light's own frame), so shadow edges
+    // don't crawl and shimmer at every step; only the sun's slow turn moves them
     const p = runStore.getState().playerPosition
-    l.target.position.set(p.x, p.y, p.z)
-    l.position.set(p.x + s.dirX * DISTANCE, p.y + s.dirY * DISTANCE, p.z + s.dirZ * DISTANCE)
+    lz.set(s.dirX, s.dirY, s.dirZ)
+    lx.crossVectors(UP, lz)
+    if (lx.lengthSq() < 1e-6) lx.set(1, 0, 0)
+    lx.normalize()
+    ly.crossVectors(lz, lx)
+    const u = p.x * lx.x + p.y * lx.y + p.z * lx.z
+    const v = p.x * ly.x + p.y * ly.y + p.z * ly.z
+    snapped.set(p.x, p.y, p.z).addScaledVector(lx, Math.round(u / TEXEL) * TEXEL - u).addScaledVector(ly, Math.round(v / TEXEL) * TEXEL - v)
+    l.target.position.copy(snapped)
+    l.position.set(snapped.x + s.dirX * DISTANCE, snapped.y + s.dirY * DISTANCE, snapped.z + s.dirZ * DISTANCE)
     l.target.updateMatrixWorld()
     l.color.setRGB(s.sunR, s.sunG, s.sunB, SRGB)
     l.intensity = s.sunIntensity

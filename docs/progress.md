@@ -140,6 +140,12 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] Reed beds (streamed) on banks, in bogs and shallow water; thorny scrub redrawn as a low tangle of small clumps with bare thorny stems, smaller (it read as giant boulders)
 - Next if needed: bog pools and tussocks, peat colour more visible
 
+## Real time and an hour per level
+- [x] Clock in real time by default; `LevelSpec.time` = start hour, speed (×4 for the dusk and dawn levels), real-minute limit, end line; HUD and map show the hour and minutes left
+- [x] Survival per real minute: walk ~1.8 energy/min, night cold 0.6/min away from a fire, starving 6 health/min; camp rest = 3 min on the clock, +25 energy × quality (no sleep)
+- [x] Shadows: intensity 0.62, shadow camera snapped to texels in light space (no crawling edges while walking)
+- Not measured: the per-level limits (35–45 min) need a playtest
+
 ## Current task
 None. Redesign tasks 1–4 in PR #41, 5–6 in the follow-up PR; waiting for playtest.
 

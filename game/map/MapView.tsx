@@ -1,7 +1,7 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useClock, useJourney } from '@/game/state/journey'
-import { DAYS_ALLOWED, HURT, bearingTo, compassName, formatHour } from '@/game/core/travel'
+import { HURT, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
 import { levelById, LEVELS } from '@/game/core/levels'
 import { MAP_SIZE } from '@/game/core/valley'
 import { FOG_UNSEEN, fogAt } from '@/game/core/viewshed'
@@ -313,7 +313,8 @@ export default function MapView() {
           <span title="Real time on this level">⏱ <Clock /></span>
         </div>
         <div className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-[var(--ink)]">
-          Day {run.day}/{DAYS_ALLOWED} · {formatHour(run.hour % 24)} {sleeping ? '☾' : '☀'}
+          {formatHour(run.hour % 24)} {sleeping ? '☾' : '☀'}
+          {minutesLeft(run) !== null && <> · {Math.ceil(minutesLeft(run)!)} min left</>}
         </div>
       </header>
 

@@ -14,10 +14,28 @@ export interface LevelSpec {
   intro?: string
   /** the kind of land (default: a mountain valley) */
   geography?: Geography
+  /** the clock: when the level starts, how fast time runs, and when it is lost */
+  time?: LevelTime
 }
 
+/**
+ * Time runs in real time by default (the light barely moves during a level); each level picks its own hour
+ * instead. A few run faster on purpose (a race against dusk or dawn).
+ */
+export interface LevelTime {
+  /** game hour at the start (0..24) */
+  start: number
+  /** game seconds per real second (1 = real time) */
+  scale?: number
+  /** real minutes before the level is lost (none: only exhaustion ends it) */
+  limitMin?: number
+  /** journal line when time runs out */
+  end?: string
+}
+export const DEFAULT_TIME: LevelTime = { start: 10 }
+
 /** Free valleys (?seed=): the original rule, a village with smoke and no clues. */
-export const DEFAULT_SPEC: LevelSpec = { goal: 'village', distance: [900, 1200], clues: [] }
+export const DEFAULT_SPEC: LevelSpec = { goal: 'village', distance: [900, 1200], clues: [], time: { start: 10, limitMin: 45, end: 'The afternoon wears on and your strength with it. You did not make it.' } }
 
 /** The campaign: fixed valleys, unlocked one after the other. */
 export interface Level {
@@ -41,6 +59,8 @@ export const LEVELS: Level[] = [
       clues: [],
       trail: true,
       intro: 'A long-distance hiking trail (a GR) crosses this valley down to the village. Find it, then follow its red and white marks.',
+      // a clear morning, no time limit: learn to walk, climb and read the land
+      time: { start: 8.5 },
     },
   },
   {
@@ -48,35 +68,66 @@ export const LEVELS: Level[] = [
     name: 'Cold Water',
     seed: 'bearing-02-cold-water',
     blurb: 'A wide, wet river plain: meanders, ponds and alder woods. Somewhere on the big river, a fisherman left his boat.',
-    spec: { geography: 'lowland', goal: 'boat', distance: [700, 900], clues: ['tin', 'fireflies', 'line'] },
+    spec: {
+      geography: 'lowland',
+      goal: 'boat',
+      distance: [700, 900],
+      clues: ['tin', 'fireflies', 'line'],
+      // golden hour over the river, then dusk: the fireflies only show once it is dark
+      time: { start: 19, scale: 4, limitMin: 40, end: 'Deep night on the cold river plain. You can’t go on. You did not make it.' },
+    },
   },
   {
     id: 3,
     name: 'Broken Ridge',
     seed: 'bearing-03-broken-ridge',
     blurb: 'Cliffs and scree. Climb high and look for the shepherds’ cairns.',
-    spec: { goal: 'cave', distance: [800, 1000], clues: ['cairn', 'cairn', 'piton'] },
+    spec: {
+      goal: 'cave',
+      distance: [800, 1000],
+      clues: ['cairn', 'cairn', 'piton'],
+      // high noon: hard light, short shadows, cairns plain on the ridges; storms build in the afternoon
+      time: { start: 12, limitMin: 40, end: 'The afternoon storm swallows the ridge. You did not make it.' },
+    },
   },
   {
     id: 4,
     name: 'Thornwood',
     seed: 'bearing-04-thornwood',
     blurb: 'Scrub closes the easy ways. Foresters marked their trees.',
-    spec: { goal: 'cabin', distance: [850, 1050], clues: ['blaze', 'saw'] },
+    spec: {
+      goal: 'cabin',
+      distance: [850, 1050],
+      clues: ['blaze', 'saw'],
+      // late afternoon: a low sun slanting through the thorns
+      time: { start: 16.5, limitMin: 40, end: 'Scratched, worn out and still in the thorns. You did not make it.' },
+    },
   },
   {
     id: 5,
     name: 'Long Lakes',
     seed: 'bearing-05-long-lakes',
     blurb: 'The water decides your path. At night, a lantern shows the way to the fisherman.',
-    spec: { goal: 'hut', distance: [900, 1150], clues: ['buoy', 'lantern', 'oar'] },
+    spec: {
+      goal: 'hut',
+      distance: [900, 1150],
+      clues: ['buoy', 'lantern', 'oar'],
+      // blue hour, then night on the lakes: the lantern and the hut's lamp guide you
+      time: { start: 21, limitMin: 45, end: 'Cold and lost among the lakes, you give up for the night. You did not make it.' },
+    },
   },
   {
     id: 6,
     name: 'Last Smoke',
     seed: 'bearing-06-last-smoke',
     blurb: 'Far, and almost nothing to go on by day. Watch the dark for a glow.',
-    spec: { goal: 'village', distance: [1000, 1250], clues: ['firepit', 'embers'] },
+    spec: {
+      goal: 'village',
+      distance: [1000, 1250],
+      clues: ['firepit', 'embers'],
+      // before dawn: embers glow in the dark, then daylight shows the village smoke. Time runs fast toward sunrise
+      time: { start: 5.5, scale: 4, limitMin: 45, end: 'The sun is high and the trail has gone cold. You did not make it.' },
+    },
   },
 ]
 
