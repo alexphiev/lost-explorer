@@ -148,7 +148,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       goal: valley.goal.kind === 'village' ? null : anchorIn(terrain, valley.goal.x, valley.goal.z, valley.goal.rotation),
       clues: valley.clues.flatMap((c) => {
         const at = anchorIn(terrain, c.x, c.z, Math.PI / 2 - (c.bearing * Math.PI) / 180, 5)
-        return at ? [{ kind: c.kind, at }] : []
+        return at ? [{ kind: c.kind, at, broken: !!c.broken }] : []
       }),
       spawn: [at.x, heightAt(terrain, at.x, at.z) + 1.2, at.z] as [number, number, number],
     }
@@ -462,7 +462,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
             ))}
             {camp && <CampProp at={{ x: camp.x - world.terrain.centerX, y: heightAt(world.terrain, camp.x - world.terrain.centerX, camp.z - world.terrain.centerZ), z: camp.z - world.terrain.centerZ, rotation: 0 }} fire={camp.fire} />}
             {world.clues.map((c, i) => (
-              <ClueProp key={i} kind={c.kind} at={c.at} />
+              <ClueProp key={i} kind={c.kind} at={c.at} broken={c.broken} />
             ))}
             <Water field={valley.field} tile={t} />
             <SoundScape field={valley.field} tile={t} active={active} getHour={getHour} />

@@ -44,6 +44,8 @@ export interface Clue extends Point {
   kind: ClueKind
   /** degrees from north: toward the next clue, or the goal for the last one */
   bearing: number
+  /** a trail post whose arrow has snapped off: it gives no direction */
+  broken?: boolean
 }
 
 export interface Landmark {
@@ -225,6 +227,8 @@ function waymarks(s: SiteInfo, trail: Point[]): Clue[] {
     const side = [1.8, -1.8].find((o) => standable(s, a.x - (dz / l) * o, a.z + (dx / l) * o, 0.6)) ?? 0
     out.push({ kind: 'waymark', x: a.x - (dz / l) * side, z: a.z + (dx / l) * side, bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360 })
   }
+  // near the end, one post has lost its arrow: it lies in the grass and the player must find the way alone
+  if (out.length >= 4) out[out.length - 3].broken = true
   return out
 }
 

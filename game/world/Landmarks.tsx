@@ -39,7 +39,7 @@ function Stones({ ring = false }: { ring?: boolean }) {
 }
 
 /** Small placeholder props for the clues on the way (cairn, signpost, old fire…). */
-export function ClueProp({ kind, at }: { kind: ClueKind; at: Anchor }) {
+export function ClueProp({ kind, at, broken }: { kind: ClueKind; at: Anchor; broken?: boolean }) {
   // `rotation` is the bearing it points to: local +x turned toward it
   return (
     <group position={[at.x, at.y, at.z]} rotation={[0, at.rotation, 0]}>
@@ -67,7 +67,7 @@ export function ClueProp({ kind, at }: { kind: ClueKind; at: Anchor }) {
       ) : kind === 'firepit' ? (
         <Stones ring />
       ) : kind === 'waymark' ? (
-        <Waymark />
+        <Waymark broken={broken} />
       ) : kind === 'embers' ? (
         <>
           <Stones ring />
@@ -430,7 +430,7 @@ export function SummitTree({ x, y, z }: { x: number; y: number; z: number }) {
  * A GR trail post (local +x = the way on): a wooden post with the red and white GR mark, an arrow board pointing
  * along the trail, and a few boot prints leaving it in that direction.
  */
-function Waymark() {
+function Waymark({ broken }: { broken?: boolean }) {
   return (
     <>
       <mesh position={[0, 0.75, 0]} castShadow>
@@ -446,8 +446,14 @@ function Waymark() {
         <boxGeometry args={[0.15, 0.06, 0.15]} />
         <meshLambertMaterial color="#c8202a" />
       </mesh>
-      {/* arrow board pointing the way on */}
-      <group position={[0.28, 1.0, 0]}>
+      {/* arrow board pointing the way on; on a broken post, snapped off and lying in the grass, pointing nowhere useful */}
+      {broken && (
+        <mesh position={[0.08, 1.0, 0]}>
+          <boxGeometry args={[0.06, 0.12, 0.05]} />
+          <meshLambertMaterial color="#d8d6cc" />
+        </mesh>
+      )}
+      <group position={broken ? [-0.55, 0.03, 0.45] : [0.28, 1.0, 0]} rotation={broken ? [-Math.PI / 2, 0, 2.3] : [0, 0, 0]}>
         <mesh>
           <boxGeometry args={[0.42, 0.16, 0.04]} />
           <meshLambertMaterial color="#f2f2ee" />
@@ -465,8 +471,8 @@ function Waymark() {
           <meshLambertMaterial color="#c8202a" />
         </mesh>
       </group>
-      {/* boot prints leaving the post: kept within ~1.6 m so they stay on the ground on slopes */}
-      {[0, 1, 2].map((k) => (
+      {/* boot prints leaving the post: kept within ~1.6 m so they stay on the ground on slopes (none by a broken one) */}
+      {!broken && [0, 1, 2].map((k) => (
         <mesh key={k} position={[0.5 + k * 0.55, 0.04, k % 2 ? 0.14 : -0.14]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
           <circleGeometry args={[0.1, 8]} />
           <meshLambertMaterial color="#4a3a28" transparent opacity={0.55} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />

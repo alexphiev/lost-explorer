@@ -208,6 +208,11 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
     const farSeen = def.far && d < (def.night ? LIGHT_RANGE : CAIRN_SIGHT) && inSight(v, x, z, eye, c.x, c.z, def.night ? 3 : 1.5)
     if (!close && !farSeen) return
     found = [...found, i]
+    if (c.broken) {
+      marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: 'Broken trail post', day: s.day, hour, clue: c.kind }]
+      lines.push('A trail post with the red and white mark, but its arrow has snapped off and lies in the grass at its foot. Which way now? You’ll have to read the land and find the next mark yourself.')
+      return
+    }
     marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: def.name, day: s.day, hour, clue: c.kind, bearing: c.bearing }]
     lines.push(def.text.replace('{dir}', compassName(c.bearing)))
   })
