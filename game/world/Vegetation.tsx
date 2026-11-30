@@ -6,6 +6,7 @@ import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Instance, Vegetation as VegetationData } from '@/game/core/placement'
 import { bushMaterial, windMaterial } from '@/game/render/tsl/wind'
+import { makeSpecies } from './species'
 import { texturedLambert } from '@/game/render/tsl/surface'
 
 function painted(geo: THREE.BufferGeometry, hex: string, y = 0, x = 0, z = 0) {
@@ -69,8 +70,8 @@ function makeGeometries() {
 }
 
 /** Drawn per 250 m chunk: off-screen chunks are culled; near chunks get the full mesh, far ones a cheap one, beyond FAR nothing (fog). */
-const CHUNK = 250
-const NEAR = 320
+const CHUNK = 500
+const NEAR = 300
 const FAR = 850
 
 function useTiers(keys: { cx: number; cz: number }[]) {
@@ -194,6 +195,7 @@ function VegetationColliders({ data }: { data: VegetationData }) {
     for (const it of data.conifers) trunk(it, 0.7, 4)
     for (const it of data.broadleaves) trunk(it, 0.35, 3)
     for (const it of data.rocks) {
+      if (it.scale < 0.8) continue // stones: you walk over them
       const half = it.scale * rockSquash(it) * 0.85
       world.createCollider(
         rapier.ColliderDesc.cylinder(half, it.scale * 0.8).setTranslation(it.x, it.y - ROCK_SINK * it.scale, it.z),
@@ -206,6 +208,8 @@ function VegetationColliders({ data }: { data: VegetationData }) {
   return null
 }
 
+// species carry their own colours: instances only vary a little in brightness and warmth
+const leafColor = (it: Instance, c: THREE.Color) => c.setHSL(0.1 + it.tint * 0.06, 0.12, 0.88 + it.tint * 0.24)
 const coniferColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.12, 0.25, 0.85 + it.tint * 0.25)
 const white = (_it: Instance, c: THREE.Color) => c.set('#ffffff')
 const broadleafColor = (it: Instance, c: THREE.Color) => c.set(BROADLEAF[Math.floor(it.tint * BROADLEAF.length)])
@@ -226,6 +230,23 @@ function useDisposeOnUnmount(...groups: Record<string, { dispose(): void }>[]) {
 
 export default function Vegetation({ data }: { data: VegetationData }) {
   const geos = useMemo(makeGeometries, [])
+  const species = useMemo(makeSpecies, [])
+  useEffect(
+    () => () => {
+      for (const list of Object.values(species)) for (const m of list) for (const g of [m.near, m.far]) g?.dispose()
+    },
+    [species],
+  )
+  // one layer per species (sp), filtered once
+  const bySp = useMemo(() => {
+    const split = (items: Instance[], n: number) => Array.from({ length: n }, (_, k) => items.filter((it) => (it.sp ?? 0) === k))
+    return {
+      conifers: split(data.conifers, species.conifers.length),
+      broadleaves: split(data.broadleaves, species.broadleaves.length),
+      rocks: split(data.rocks, species.rocks.length),
+      shrubs: split(data.shrubs ?? [], species.shrubs.length),
+    }
+  }, [data, species])
   const mats = useMemo(
     () => ({
       conifer: windMaterial(0.35, 8),
@@ -235,6 +256,7 @@ export default function Vegetation({ data }: { data: VegetationData }) {
       flower: windMaterial(0.12, 0.45),
       rock: texturedLambert(1.8, 2), // grainy stone
       bush: bushMaterial(),
+      shrubs: windMaterial(0.12, 2),
     }),
     [],
   )
@@ -242,12 +264,20 @@ export default function Vegetation({ data }: { data: VegetationData }) {
   return (
     <>
       <VegetationColliders data={data} />
-      <Layer items={data.conifers} geo={geos.conifer} far={geos.coniferFar} mat={mats.conifer} colorOf={coniferColor} sink={TREE_SINK} />
-      <Layer items={data.broadleaves} geo={geos.broadleafTrunk} far={geos.broadleafTrunk} mat={mats.broadleafTrunk} colorOf={white} sink={TREE_SINK} />
-      <Layer items={data.broadleaves} geo={geos.broadleaf} far={geos.broadleafFar} mat={mats.broadleaf} colorOf={broadleafColor} sink={TREE_SINK} />
+      {bySp.conifers.map((items, k) => (
+        <Layer key={`c${k}`} items={items} geo={species.conifers[k].near} far={species.conifers[k].far} mat={mats.conifer} colorOf={leafColor} sink={TREE_SINK} />
+      ))}
+      {bySp.broadleaves.map((items, k) => (
+        <Layer key={`b${k}`} items={items} geo={species.broadleaves[k].near} far={species.broadleaves[k].far} mat={mats.broadleaf} colorOf={leafColor} sink={TREE_SINK} />
+      ))}
+      {bySp.shrubs.map((items, k) => (
+        <Layer key={`s${k}`} items={items} geo={species.shrubs[k].near} far={species.shrubs[k].far} mat={mats.shrubs} colorOf={leafColor} />
+      ))}
       <Layer items={data.grass} geo={geos.grass} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />
       <Layer items={data.flowers} geo={geos.flower} far={null} mat={mats.flower} colorOf={flowerColor} shadow={false} />
-      <Layer items={data.rocks} geo={geos.rock} far={geos.rock} mat={mats.rock} colorOf={rockColor} squash={rockSquash} sink={ROCK_SINK} />
+      {bySp.rocks.map((items, k) => (
+        <Layer key={`r${k}`} items={items} geo={species.rocks[k].near} far={species.rocks[k].far} mat={mats.rock} colorOf={rockColor} squash={k === 0 ? rockSquash : undefined} sink={ROCK_SINK} shadow={k !== 2} />
+      ))}
       <Layer items={data.bushes} geo={geos.bush} far={geos.bushFar} mat={mats.bush} colorOf={bushColor} sink={0.15} />
     </>
   )

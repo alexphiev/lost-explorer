@@ -9,7 +9,9 @@ import { useSettings } from '@/game/state/settings'
 import { runStore } from '@/game/state/run'
 import { SCENE_TIME_SCALE, useJourney } from '@/game/state/journey'
 import { heightAt, sampleWorld } from '@/game/core/terrain'
-import { anchorIn, placeBerries, placeDecor, placeGround, placeVegetation, placeVillage, safeSpawn } from '@/game/core/placement'
+import { buildEcoGrid, placeFlora } from '@/game/core/flora'
+import type { Instance } from '@/game/core/placement'
+import { anchorIn, placeScrub, placeBerries, placeDecor, placeGround, placeVillage, safeSpawn } from '@/game/core/placement'
 import { BERRY_ENERGY, DAY_START, DAYS_ALLOWED, formatHour, HURT, LIMIT_HOURS, NIGHTFALL, TIME_SCALE } from '@/game/core/travel'
 
 /** Energy lost per game hour to the night cold away from a camp's fire, and health lost per game hour with no energy left. */
@@ -121,7 +123,10 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const world = useMemo(() => {
     // the whole level, one continuous terrain centred on the start (world origin)
     const terrain = sampleWorld(valley.field)
-    const vegetation = placeVegetation(terrain, valley.field, valley.seed)
+    // what grows where: ecotopes on an 8 m grid, then clustered species (flora.ts); thorny scrub on its own
+    const grid = buildEcoGrid(terrain, valley.field, valley.ecology)
+    const flora = placeFlora(terrain, valley.field, valley.seed, grid)
+    const vegetation = { ...flora, bushes: placeScrub(terrain, valley.field, valley.seed), grass: [] as Instance[], flowers: [] as Instance[] }
     // appear where you stood on the map, or the nearest flat, safe ground
     const run = useJourney.getState().run
     const lx = (run?.x ?? center.x) - center.x
@@ -130,6 +135,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const at = useJourney.getState().freshSpawn ? safeSpawn(terrain, valley.field, vegetation, lx, lz) : { x: lx, z: lz }
     return {
       terrain,
+      grid,
       vegetation,
       berries: placeBerries(terrain, valley.field, valley.seed),
       // a tall dead tree on every summit in the world: landmarks to aim for
@@ -157,14 +163,21 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     return () => window.clearInterval(id)
   }, [active])
   const ground = useMemo(() => {
-    const g = placeGround(world.terrain, valley.field, valley.seed, near)
+    const g = placeGround(world.terrain, valley.field, valley.seed, near, world.grid.at)
     return { conifers: [], broadleaves: [], rocks: [], bushes: g.bushes, grass: g.grass, flowers: g.flowers }
   }, [world, valley, near])
-  const decor = useMemo(() => placeDecor(world.terrain, valley.field, valley.seed, near), [world, valley, near])
+  const decor = useMemo(() => placeDecor(world.terrain, valley.field, valley.seed, near, world.grid.at), [world, valley, near])
+  // trees and rocks the player can touch: only those around (the frame loop scans these lists)
+  const nearVeg = useMemo(() => {
+    const R2 = 280 * 280
+    const keep = (l: Instance[]) => l.filter((it) => (it.x - near.x) ** 2 + (it.z - near.z) ** 2 < R2)
+    const v = world.vegetation
+    return { conifers: keep(v.conifers), broadleaves: keep(v.broadleaves), rocks: keep(v.rocks) }
+  }, [world, near])
 
   // camera occluders: tree crowns and rocks as vertical cylinders [x, z, yBottom, yTop, radius]
   const occluders = useMemo(() => {
-    const v = world.vegetation
+    const v = nearVeg
     const out = new Float32Array((v.conifers.length + v.broadleaves.length + v.rocks.length) * 5)
     let o = 0
     const add = (x: number, z: number, y0: number, y1: number, r: number) => {
@@ -178,7 +191,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     for (const it of v.broadleaves) add(it.x, it.z, it.y + 2.2 * it.scale, it.y + 6.3 * it.scale, 2.0 * it.scale)
     for (const it of v.rocks) add(it.x, it.z, it.y - it.scale, it.y + it.scale * 0.6, it.scale * 0.9)
     return out
-  }, [world])
+  }, [nearVeg])
 
   // game clock shown in the HUD (not in the frame loop)
   // walking up to the goal ends the level
@@ -344,7 +357,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
 
   // climbables: [x, z, yGround, yTop, climbRadius, type] — rocks (top = collider top) and trees (perch height)
   const climbables = useMemo(() => {
-    const v = world.vegetation
+    const v = nearVeg
     const out = new Float32Array((v.rocks.length + v.conifers.length + v.broadleaves.length) * CLIMB_STRIDE)
     let o = 0
     const add = (x: number, z: number, y0: number, y1: number, r: number, type: number) => {
@@ -361,11 +374,11 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     for (const it of v.conifers) add(it.x, it.z, it.y, it.y + (7.4 - TREE_SINK) * it.scale - 1.3, it.scale * 0.2 + 0.28, 1)
     for (const it of v.broadleaves) add(it.x, it.z, it.y, it.y + (5.6 - TREE_SINK) * it.scale - 1.4, it.scale * 0.25 + 0.28, 1)
     return out
-  }, [world])
+  }, [nearVeg])
 
   // trip hazards: [x, z, yGround, top, radius, type, axisX, axisZ, halfLength] — type 0 trunk, 1 rock, 2 stump, 3 log
   const hazards = useMemo(() => {
-    const v = world.vegetation
+    const v = nearVeg
     const d = decor
     const out = new Float32Array((v.conifers.length + v.broadleaves.length + v.rocks.length + d.stumps.length + d.logs.length) * HAZARD_STRIDE)
     let o = 0
@@ -386,7 +399,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     for (const it of d.stumps) add(it.x, it.z, it.y, it.y + 0.5 * it.scale, 0.42 * it.scale, 2, 0, 0, 0)
     for (const it of d.logs) add(it.x, it.z, it.y, it.y + 2 * LOG_R * it.scale, LOG_R * it.scale, 3, Math.cos(it.rotation), -Math.sin(it.rotation), LOG_HALF * it.scale)
     return out
-  }, [world, decor])
+  }, [nearVeg, decor])
 
   // ?debug=1: expose the tile to scripts (find a tree, a rock, a cliff, a lake)
   useEffect(() => {

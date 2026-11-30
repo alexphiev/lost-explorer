@@ -1,4 +1,5 @@
 import { makeRng } from './rng'
+import type { Ecotope } from './ecology'
 import { heightAt, moistureAt, slopeAt, worldRel, type HeightField, type Terrain } from './terrain'
 
 /** Positions are in the tile's local coordinates (see Terrain). */
@@ -10,6 +11,8 @@ export interface Instance {
   rotation: number
   /** 0..1, free per-instance variation (colour, shape). */
   tint: number
+  /** species / look within its list (see flora.ts) */
+  sp?: number
 }
 
 export interface Site {
@@ -43,6 +46,7 @@ function scatter(
   clear = SPAWN_CLEAR_RADIUS,
   maxRadius = Infinity, // only keep instances this close to `around` (small decor streamed around the player)
   around: { x: number; z: number } = { x: 0, z: 0 }, // tile-local
+  weight?: (x: number, z: number) => number, // extra chance factor by place (ecotope)
 ): Instance[] {
   const out: Instance[] = []
   const half = t.size / 2 - 5
@@ -75,7 +79,7 @@ function scatter(
         site.h = worldRel(y)
         site.slope = slopeAt(t, x, z)
         site.moisture = moistureAt(t, x, z)
-        if (keep > chance(site)) continue
+        if (keep > chance(site) * (weight ? weight(x, z) : 1)) continue
         out.push({ x, y, z, scale, rotation, tint })
       }
     }
@@ -120,6 +124,8 @@ export interface Vegetation {
   grass: Instance[]
   flowers: Instance[]
   bushes: Instance[]
+  /** undergrowth: hazel, juniper, bramble… (no colliders) */
+  shrubs?: Instance[]
 }
 
 // Per 250 m chunk (16 chunks per km²): ~1300 conifers, 700 broadleaves, 500 rocks, 14k grass, 4k flowers per km² before rejection.
@@ -147,16 +153,27 @@ export function placeVegetation(t: Terrain, field: HeightField, seed: string): V
 
 /** Ground cover is the densest layer: only within GROUND_RADIUS of `around` (tile-local), rebuilt as the player moves. */
 export const GROUND_RADIUS = 200
-export function placeGround(t: Terrain, field: HeightField, seed: string, around: { x: number; z: number }): Pick<Vegetation, 'grass' | 'flowers' | 'bushes'> {
+type EcoAt = (x: number, z: number) => Ecotope
+const by = (eco: EcoAt | undefined, table: Partial<Record<Ecotope, number>>, other = 0.1) => (eco ? (x: number, z: number) => table[eco(x, z)] ?? other : undefined)
+/** flowers bloom in patches (~15 m) of one kind */
+const patch = (x: number, z: number) => ((Math.floor(x / 15) * 73856093) ^ (Math.floor(z / 15) * 19349663)) >>> 0
+
+export function placeGround(t: Terrain, field: HeightField, seed: string, around: { x: number; z: number }, eco?: EcoAt): Pick<Vegetation, 'grass' | 'flowers' | 'bushes'> {
   const R = GROUND_RADIUS
-  return {
+  const grassW = by(eco, { meadow: 1, edge: 0.85, birch: 0.75, riverside: 0.7, alpine: 0.7, bog: 0.6, scrub: 0.4, beech: 0.22, conifer: 0.08, scree: 0.1, outcrop: 0 })
+  const flowerW = by(eco, { meadow: 1, alpine: 0.7, edge: 0.45, riverside: 0.3, birch: 0.2 }, 0.03)
+  const flowerPatch = flowerW ? (x: number, z: number) => (patch(x, z) % 100 < 45 ? flowerW(x, z) : 0.04) : undefined
+  const out = {
     // the dense thicket layer of scrub, close by only
     bushes: scrubBushes(t, field, seed, 8000, 3.5, 1, around, 250),
     // grass tufts and flowers: flat-ish meadows
-    grass: scatter(t, field.water, seed, 'grass', 1400, (s) => (s.slope > 0.45 ? 0 : 1 - smooth(0.55, 0.8, s.h)), 0.6, 1.4, 1.5, R, around),
+    grass: scatter(t, field.water, seed, 'grass', 1400, (s) => (s.slope > 0.45 ? 0 : 1 - smooth(0.55, 0.8, s.h)), 0.6, 1.4, 1.5, R, around, grassW),
     flowers: scatter(t, field.water, seed, 'flowers', 500, (s) =>
-      s.slope > 0.35 ? 0 : (1 - smooth(0.3, 0.55, s.h)) * (0.3 + 0.7 * (1 - Math.abs(s.moisture - 0.5) * 2)), 0.6, 1.2, 2, R, around),
+      s.slope > 0.35 ? 0 : (1 - smooth(0.3, 0.55, s.h)) * (0.3 + 0.7 * (1 - Math.abs(s.moisture - 0.5) * 2)), 0.6, 1.2, 2, R, around, flowerPatch),
   }
+  // one colour per patch
+  for (const f of out.flowers) f.tint = ((patch(f.x, f.z) % 5) + 0.5) / 5
+  return out
 }
 
 /** A few houses around the village if it falls inside the tile (local coordinates); never in a lake. */
@@ -196,21 +213,22 @@ export interface Decor {
   branches: Instance[]
 }
 
-export function placeDecor(t: Terrain, field: HeightField, seed: string, around: { x: number; z: number } = { x: 0, z: 0 }): Decor {
+export function placeDecor(t: Terrain, field: HeightField, seed: string, around: { x: number; z: number } = { x: 0, z: 0 }, eco?: EcoAt): Decor {
+  const woods = { conifer: 1, beech: 1, birch: 0.8 }
   const R = DECOR_RADIUS
   const w = field.water
   return {
     // stones everywhere, more on slopes and high ground
-    pebbles: scatter(t, w, seed, 'pebbles', 4000, (s) => 0.25 + 0.5 * smooth(0.15, 0.6, s.slope) + 0.3 * smooth(0.5, 0.9, s.h), 0.08, 0.45, 1, R, around),
+    pebbles: scatter(t, w, seed, 'pebbles', 4000, (s) => 0.25 + 0.5 * smooth(0.15, 0.6, s.slope) + 0.3 * smooth(0.5, 0.9, s.h), 0.08, 0.45, 1, R, around, by(eco, { scree: 2, riverside: 1.8, outcrop: 1.6, alpine: 1.2, meadow: 0.5 }, 0.35)),
     // ferns in damp, shaded mid ground
-    ferns: scatter(t, w, seed, 'ferns', 3500, (s) => (s.slope > 0.6 ? 0 : (0.15 + 0.85 * smooth(0.3, 0.75, s.moisture)) * (1 - smooth(0.7, 0.9, s.h))), 0.5, 1.2, 1.5, R, around),
+    ferns: scatter(t, w, seed, 'ferns', 3500, (s) => (s.slope > 0.6 ? 0 : (0.15 + 0.85 * smooth(0.3, 0.75, s.moisture)) * (1 - smooth(0.7, 0.9, s.h))), 0.5, 1.2, 1.5, R, around, by(eco, { conifer: 1.3, beech: 1.2, birch: 1, edge: 0.6, riverside: 0.6, bog: 0.4 }, 0.05)),
     // low bushes at forest edges and in meadows
-    shrubs: scatter(t, w, seed, 'shrubs', 900, (s) => (s.slope > 0.55 ? 0 : 0.25 + 0.5 * s.moisture), 0.5, 1.3, 3, R, around),
-    mushrooms: scatter(t, w, seed, 'mushrooms', 700, (s) => (s.slope > 0.4 ? 0 : 0.1 + 0.9 * smooth(0.4, 0.8, s.moisture)), 0.6, 1.4, 1.5, R, around),
+    shrubs: scatter(t, w, seed, 'shrubs', 900, (s) => (s.slope > 0.55 ? 0 : 0.25 + 0.5 * s.moisture), 0.5, 1.3, 3, R, around, by(eco, { edge: 1, meadow: 0.35, beech: 0.4, birch: 0.5, riverside: 0.6 }, 0.1)),
+    mushrooms: scatter(t, w, seed, 'mushrooms', 700, (s) => (s.slope > 0.4 ? 0 : 0.1 + 0.9 * smooth(0.4, 0.8, s.moisture)), 0.6, 1.4, 1.5, R, around, by(eco, woods, 0)),
     // fallen trunks and stumps in the forest band
-    logs: scatter(t, w, seed, 'logs', 45, (s) => (s.slope > 0.35 ? 0 : 0.3 + 0.7 * smooth(0.2, 0.5, s.h) * s.moisture), 0.7, 1.4, 6, R, around),
-    stumps: scatter(t, w, seed, 'stumps', 60, (s) => (s.slope > 0.45 ? 0 : 0.2 + 0.6 * smooth(0.2, 0.5, s.h)), 0.6, 1.3, 4, R, around),
-    branches: scatter(t, w, seed, 'branches', 700, (s) => (s.slope > 0.5 ? 0 : 0.3 + 0.5 * s.moisture), 0.5, 1.3, 1.5, R, around),
+    logs: scatter(t, w, seed, 'logs', 45, (s) => (s.slope > 0.35 ? 0 : 0.3 + 0.7 * smooth(0.2, 0.5, s.h) * s.moisture), 0.7, 1.4, 6, R, around, by(eco, { ...woods, edge: 0.4 }, 0.05)),
+    stumps: scatter(t, w, seed, 'stumps', 60, (s) => (s.slope > 0.45 ? 0 : 0.2 + 0.6 * smooth(0.2, 0.5, s.h)), 0.6, 1.3, 4, R, around, by(eco, { ...woods, edge: 0.5 }, 0.05)),
+    branches: scatter(t, w, seed, 'branches', 700, (s) => (s.slope > 0.5 ? 0 : 0.3 + 0.5 * s.moisture), 0.5, 1.3, 1.5, R, around, by(eco, { ...woods, edge: 0.6 }, 0.1)),
   }
 }
 
@@ -235,7 +253,7 @@ export function anchorIn(t: Terrain, x: number, z: number, rotation: number, mar
  */
 export function safeSpawn(t: Terrain, field: HeightField, veg: Vegetation, x0: number, z0: number): { x: number; z: number } {
   const half = t.size / 2 - 40
-  const blockers = [...veg.conifers, ...veg.broadleaves, ...veg.rocks]
+  const blockers = [...veg.conifers, ...veg.broadleaves, ...veg.rocks].filter((b) => Math.abs(b.x - x0) < 360 && Math.abs(b.z - z0) < 360)
   const ok = (x: number, z: number) => {
     if (Math.abs(x) > half || Math.abs(z) > half) return false
     if (slopeAt(t, x, z) > 0.18) return false
@@ -268,4 +286,9 @@ export function safeSpawn(t: Terrain, field: HeightField, veg: Vegetation, x0: n
 /** Berry bushes to eat (energy): a few per 250 m chunk on gentle ground below the high slopes, the same every visit. */
 export function placeBerries(t: Terrain, field: HeightField, seed: string): Instance[] {
   return scatter(t, field.water, seed, 'berries', 6, (s) => (s.slope > 0.35 || s.h > 0.75 ? 0 : 0.7), 0.9, 1.2, 12)
+}
+
+/** The sparse, world-wide layer of thorny scrub (the dense layer is streamed by placeGround). */
+export function placeScrub(t: Terrain, field: HeightField, seed: string): Instance[] {
+  return scrubBushes(t, field, seed, 15000, 9, 1.8)
 }
