@@ -897,6 +897,9 @@ export default function Player({
       }
       const pitch = (heightAt(terrain, P.x + fwd.x * 0.6, P.z + fwd.z * 0.6) - heightAt(terrain, P.x - fwd.x * 0.6, P.z - fwd.z * 0.6)) / 1.2
       const steepness = clamp((Math.abs(pitch) - 0.35) / 0.35, 0, 1)
+      // facing up ground steeper than ~25°: hands down, on all fours (up to ~40°; steeper is climbing proper)
+      const scramble = clamp((pitch - 0.45) / 0.35, 0, 1)
+      if (scramble > 0.6 && hv > 0.3 && !prompt) prompt = 'Scrambling up on all fours'
       // wading: water between the feet and the chest
       const wade = water > -Infinity ? clamp((water - feet) / 1.2, 0, 1) : 0
 
@@ -911,7 +914,7 @@ export default function Player({
       if (inScrub && !prompt) prompt = 'Pushing through thorny scrub'
       // eased so bumps don't jerk, but slowing down is near instant: turning from a run downhill to uphill kept the
       // downhill boost a moment and pushed the player up the slope
-      const slopeTarget = slopeSpeedFactor(grade) * (1 - 0.5 * wade) * hurtF * (inScrub ? SCRUB_SPEED : 1)
+      const slopeTarget = slopeSpeedFactor(grade) * (1 - 0.5 * wade) * hurtF * (inScrub ? SCRUB_SPEED : 1) * (1 - 0.2 * scramble)
       g.slopeF = damp(g.slopeF, slopeTarget, slopeTarget < g.slopeF ? 25 : 4, dt)
       if (wade > 0.15) {
         // cold feet, and the current pushes the deeper you stand in it
@@ -1041,13 +1044,13 @@ export default function Player({
       // body: lean into speed and slope, roll into turns, hip twist; scramble with hands on steep slopes
       const speedLean = 0.035 * speed + (RUN_LEAN - 0.035 * speed) * runBlend
       pose.lean = sliding ? -0.25 : airborne ? 0.1 : speedLean + 0.5 * clamp(grade, -0.4, 0.6)
-      if (!airborne && !sliding) scrambleArms(g.phase, clamp((pitch - 0.45) / 0.35, 0, 1), pose)
+      if (!airborne && !sliding) scrambleArms(g.phase, scramble, pose)
       g.roll = damp(g.roll, clamp(-e!.currAngVel.y * speed * 0.05, -0.25, 0.25), 6, dt)
       pose.bodyRoll = g.roll + (g.amp < 0.2 ? Math.sin(time * 0.8) * 0.015 : 0)
       pose.bodyYaw = Math.sin(g.phase * Math.PI * 2) * 0.1 * g.amp
       pose.bodyPitch = 0
       pose.torsoYaw = -Math.sin(g.phase * Math.PI * 2) * 0.16 * g.amp
-      pose.bodyY = g.bodyY
+      pose.bodyY = g.bodyY - (airborne || sliding ? 0 : 0.18 * scramble) // crouched low over the slope
       g.grip = Math.min(1, g.grip + dt * 0.3)
     }
 

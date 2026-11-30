@@ -58,14 +58,20 @@ export function climbPose(pitch: number, sway: number, out: Pose) {
 }
 
 /** Scrambling on a steep walkable slope (25–40°): crouched, hands brushing the slope ahead. */
+/**
+ * Scrambling up steep ground (~25–40°) on all fours: the torso bends down toward the slope and the hands reach
+ * up it in turn, each with the opposite leg (a crawl). `amount` 0..1 blends it in.
+ */
 export function scrambleArms(phase: number, amount: number, out: Pose) {
   const a = phase * TAU
   for (let i = 0; i < 2; i++) {
     const s = Math.sin(a + (1 - i) * Math.PI)
-    out.armX[i] = out.armX[i] * (1 - amount) + (-0.9 - 0.35 * s) * amount
-    out.fore[i] = out.fore[i] * (1 - amount) + -0.25 * amount
+    // forward reach, then the hand presses down and back as the body moves past it
+    out.armX[i] = out.armX[i] * (1 - amount) + (-1.0 - 0.5 * s) * amount
+    out.fore[i] = out.fore[i] * (1 - amount) + (-0.35 + 0.2 * s) * amount
+    out.armZ[i] = out.armZ[i] * (1 - amount) + (i === 0 ? 0.18 : -0.18) * amount
   }
-  out.lean += 0.45 * amount
+  out.lean += 0.85 * amount
 }
 
 /** Pulling up over the top edge: t 0 → 1. */
