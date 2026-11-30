@@ -22,6 +22,7 @@ export const MARKER_NAME: Record<MarkerKind, string> = {
   boat: 'Boat',
   cave: 'Cave',
   hut: 'Fishing hut',
+  ruin: 'Ruin',
 }
 
 const INK = '#3b2a1a'
@@ -61,6 +62,13 @@ export function drawMarker(ctx: CanvasRenderingContext2D, kind: MarkerKind, x: n
         ctx.quadraticCurveTo(3, dy + 3, 6, dy)
         ctx.stroke()
       }
+      break
+    case 'ruin':
+      // two broken walls
+      ctx.fillStyle = '#8a8378'
+      ctx.fillRect(-6, -5, 3, 10)
+      ctx.fillRect(-6, 2, 10, 3)
+      ctx.fillRect(2, -5, 3, 4)
       break
     case 'camp':
       ctx.beginPath()

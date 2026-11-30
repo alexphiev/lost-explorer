@@ -55,8 +55,9 @@ one knows he is missing before reading the note, the other learns it from the no
 **On the way** (all optional, easy to miss):
 - The GR posts and painted marks (built), the cut arrow (built: where he left the trail).
 - Initials carved on one post, his and yours, from that old hike.
-- The **ruin**: a camping stove, recent, cold. Someone slept here not long ago. The **fire steel** is in the
-  ruin's hearth (side quest).
+- The **ruin** (built): a shepherd's hut by the GR, about a third of the way. By its cold hearth, a camping
+  stove, recent, cold: someone slept here not long ago. Under it, the **fire steel** (side quest): from then on
+  a camp with wood gets a fire; without it, "wood, but nothing to light it" and a colder, worse rest.
 
 **The abandoned house:** a sleeping bag rolled up, a cleaned mess tin, the photo's twin pinned on the wall, his
 compass on the table on top of a sheet of paper. The message:

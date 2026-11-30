@@ -30,6 +30,8 @@ export interface Valley {
   time: LevelTime
   /** the compass strip in 3D (false in level 1: you find his at the end) */
   compass: boolean
+  /** level 1: the ruin where he slept, a little off the GR (his stove, and the fire steel: a side quest) */
+  ruin?: Point
   /** what grows where (scenery) */
   ecology: Ecology
   /** named features drawn on the map once seen: summits and lakes */
@@ -245,7 +247,8 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
       goal = hidden.house
     }
   }
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  const ruin = trail && spec.goal === 'house' ? placeRuin(site, seed, trail) : undefined
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**
@@ -410,6 +413,23 @@ function hideHouse(s: SiteInfo, seed: string, trail: Point[], clues: Clue[]): { 
   const notice: Clue = { kind: 'notice', x: end.x, z: end.z, bearing: bearingTo(end, best) }
   const house: Goal = { kind: 'house', x: best.x, z: best.z, rotation: Math.atan2(cut.x - best.x, cut.z - best.z) }
   return { house, clues: [...prints, notice] }
+}
+
+/** A ruined shepherd's hut 50–110 m off the GR, about a third of the way: seen from the trail, worth the detour. */
+function placeRuin(s: SiteInfo, seed: string, trail: Point[]): Point | undefined {
+  const rng = makeRng(seed, 'ruin')
+  const i = Math.floor(trail.length * 0.3)
+  const a = trail[i]
+  const b = trail[Math.min(trail.length - 1, i + 5)]
+  const l = Math.hypot(b.x - a.x, b.z - a.z) || 1
+  for (let t = 0; t < 60; t++) {
+    const side = (t % 2 ? 1 : -1) * (50 + rng() * 60)
+    const along = (rng() - 0.5) * 60
+    const x = a.x + ((b.x - a.x) / l) * along - ((b.z - a.z) / l) * side
+    const z = a.z + ((b.z - a.z) / l) * along + ((b.x - a.x) / l) * side
+    if (standable(s, x, z, 0.25) && s.ok[s.index(x, z)]) return { x, z }
+  }
+  return undefined
 }
 
 function waymarks(s: SiteInfo, trail: Point[]): Clue[] {

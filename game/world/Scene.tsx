@@ -28,7 +28,7 @@ import Daylight, { DaylightFog, SUN_DIR } from './Daylight'
 import PostFX from './PostFX'
 import Village from './Village'
 import { placeTraces } from '@/game/core/traces'
-import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, GrMarks, NorthStar, SummitTree, type GrMarkSpot } from './Landmarks'
+import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, GrMarks, RuinCamp, NorthStar, SummitTree, type GrMarkSpot } from './Landmarks'
 import { campSpot, campVerdict } from '@/game/core/camp'
 import Decor, { LOG_HALF, LOG_R } from './Decor'
 
@@ -280,6 +280,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const grid = buildEcoGrid(terrain, valley.field, valley.ecology)
     const flora = placeFlora(terrain, valley.field, valley.seed, grid)
     const vegetation = { ...flora, bushes: placeScrub(terrain, valley.field, valley.seed), grass: [] as Instance[], flowers: [] as Instance[] }
+    const ruin = valley.ruin ? { x: valley.ruin.x - terrain.centerX, z: valley.ruin.z - terrain.centerZ } : null
     // appear where you stood on the map, or the nearest flat, safe ground
     const run = useJourney.getState().run
     const lx = (run?.x ?? center.x) - center.x
@@ -290,7 +291,13 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       terrain,
       grid,
       grMarks: valley.trail ? paintGrMarks(terrain, vegetation, trailMarks(valley.trail, valley.clues)) : [],
-      traces: placeTraces(terrain, grid, valley.seed),
+      traces: (() => {
+        const tr = placeTraces(terrain, grid, valley.seed)
+        // level 1: the ruin where he slept, by the GR
+        if (ruin) tr.ruins.push({ x: ruin.x, y: heightAt(terrain, ruin.x, ruin.z), z: ruin.z, rotation: 0.6 })
+        return tr
+      })(),
+      ruin: ruin ? { x: ruin.x, y: heightAt(terrain, ruin.x, ruin.z), z: ruin.z } : null,
       vegetation,
       berries: placeBerries(terrain, valley.field, valley.seed),
       // a tall dead tree on every summit in the world: landmarks to aim for
@@ -389,6 +396,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   // what you see: the map fills in as you go (every 0.5 s, not in the frame loop), clues are found on the spot
   const observe = useJourney((s) => s.observe)
   const eat = useJourney((s) => s.eat)
+  const take = useJourney((s) => s.take)
   const [toast, setToast] = useState<string | null>(null)
   // messages fade after a few seconds
   useEffect(() => {
@@ -404,6 +412,14 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       const above = Math.max(0, p.y - 1 - heightAt(world.terrain, p.x, p.z))
       const h = (visit.hour + ((performance.now() - visit.enteredAt) / 1000) * scale / 3600) % 24
       const lines = observe(p.x, p.z, 1.7 + above, h >= NIGHTFALL || h < DAY_START, h)
+      // level 1's ruin: his stove by the hearth, and a fire steel under it (side quest)
+      const items = useJourney.getState().run?.items ?? []
+      if (world.ruin && !items.includes('firesteel') && Math.hypot(world.ruin.x - p.x, world.ruin.z - p.z) < 3) {
+        const msg = 'A ruined shepherd’s hut. By the hearth, a camping stove: recent, cold. Someone slept here not long ago. Tucked under it, a fire steel. You take it: your camps can have a fire now.'
+        take('firesteel', world.ruin.x, world.ruin.z, 'ruin', 'Ruin: his stove', msg)
+        setToast(msg)
+        toastUntil = performance.now() + 10000
+      }
       // berries within reach are eaten on the way
       const eaten = useJourney.getState().run?.eaten ?? []
       world.berries.forEach((b, i) => {
@@ -421,7 +437,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       }
     }, 500)
     return () => window.clearInterval(id)
-  }, [active, observe, eat, world, visit, scale])
+  }, [active, observe, eat, take, world, visit, scale])
 
   // the camp: C pitch / pack up, R rest a while (a few minutes pass; what the scene spent is settled first)
   const camp = run?.camp ?? null
@@ -465,9 +481,14 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         const v = world.vegetation
         const spot = campSpot(world.terrain, valley.field, [v.conifers, v.broadleaves], v.rocks, p.x, p.z)
         if (!spot.ok) return setToast(spot.refusal ?? 'Not here.')
-        const verdict = campVerdict(spot.quality)
-        setCamp({ x: p.x, z: p.z, quality: spot.quality, fire: spot.fire, verdict: `${verdict} (${spot.notes.join(', ')})` })
-        setToast(`${verdict}: ${spot.notes.join(', ')}.`)
+        // wood isn't enough: a fire needs the fire steel (level 1's ruin)
+        const lighter = useJourney.getState().run?.items?.includes('firesteel') ?? false
+        const fire = spot.fire && lighter
+        const quality = spot.fire && !lighter ? Math.max(0, spot.quality - 0.25) : spot.quality
+        const notes = spot.notes.map((n) => (n === 'a fire' && !lighter ? 'wood, but nothing to light it' : n))
+        const verdict = campVerdict(quality)
+        setCamp({ x: p.x, z: p.z, quality, fire, verdict: `${verdict} (${notes.join(', ')})` })
+        setToast(`${verdict}: ${notes.join(', ')}.`)
         return
       }
       if (!near) return
@@ -620,6 +641,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
             ))}
             {camp && <CampProp at={{ x: camp.x - world.terrain.centerX, y: heightAt(world.terrain, camp.x - world.terrain.centerX, camp.z - world.terrain.centerZ), z: camp.z - world.terrain.centerZ, rotation: 0 }} fire={camp.fire} />}
             <GrMarks spots={world.grMarks} />
+            {world.ruin && <RuinCamp at={world.ruin} steel={!run?.items?.includes('firesteel')} />}
             {world.clues.map((c, i) => (
               <ClueProp key={i} kind={c.kind} at={c.at} broken={c.broken} />
             ))}

@@ -836,3 +836,38 @@ function TrailClosed() {
     </>
   )
 }
+
+/** Inside level 1's ruin: a cold hearth, his camping stove, and (until taken) the fire steel under it. */
+export function RuinCamp({ at, steel }: { at: { x: number; y: number; z: number }; steel: boolean }) {
+  return (
+    <group position={[at.x, at.y, at.z]}>
+      <group position={[-0.8, 0, -0.6]}>
+        <Stones ring />
+      </group>
+      {/* the stove: burner, legs, a pot on it */}
+      <group position={[0.6, 0, 0.2]}>
+        <mesh position={[0, 0.07, 0]}>
+          <cylinderGeometry args={[0.09, 0.11, 0.1, 10]} />
+          <meshLambertMaterial color="#3d6fa8" />
+        </mesh>
+        <mesh position={[0, 0.17, 0]}>
+          <cylinderGeometry args={[0.12, 0.12, 0.1, 12]} />
+          <meshLambertMaterial color="#a7abad" />
+        </mesh>
+      </group>
+      {steel && (
+        // a fire steel: a dark rod and its striker, on the ground by the stove
+        <group position={[0.85, 0.02, 0.35]} rotation={[0, 0.7, 0]}>
+          <mesh rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.015, 0.015, 0.13, 6]} />
+            <meshLambertMaterial color="#2b2b2b" />
+          </mesh>
+          <mesh position={[0, 0, 0.05]}>
+            <boxGeometry args={[0.07, 0.01, 0.025]} />
+            <meshLambertMaterial color="#c8c8c8" />
+          </mesh>
+        </group>
+      )}
+    </group>
+  )
+}
