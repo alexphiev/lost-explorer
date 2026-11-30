@@ -553,7 +553,7 @@ export default function Player({
         toCustom('swim')
         g.swimVx = e.currLinVel.x * 0.5
         g.swimVz = e.currLinVel.z * 0.5
-      } else if (anyMove && input.forward && (grounded || sliding0 || feet - hC < 0.5)) {
+      } else if (anyMove && (grounded || sliding0 || feet - hC < 0.5)) {
         // → climb a rock in front of you
         const rock = nearest(0, 0.3, fwd.x, fwd.z, true)
         if (rock >= 0 && climbableAt(rock).top > feet + 0.7) {
@@ -564,9 +564,14 @@ export default function Player({
           g.angle = Math.atan2(P.z - c.z, P.x - c.x)
           g.climbY = P.y
         } else {
-          // → climb a slope steeper than ~40° ahead
+          // → climb a slope steeper than ~40° ahead. Also when you walk into it at an angle: along your facing the
+          // rise looked gentle enough, but the ground itself was too steep to stand on and you slid oddly across it
           const ahead = (heightAt(terrain, P.x + fwd.x * 1.5, P.z + fwd.z * 1.5) - hC) / 1.5
-          if (ahead > CLIMB_MIN_SLOPE) {
+          const gx = (heightAt(terrain, P.x + 0.75, P.z) - heightAt(terrain, P.x - 0.75, P.z)) / 1.5
+          const gz = (heightAt(terrain, P.x, P.z + 0.75) - heightAt(terrain, P.x, P.z - 0.75)) / 1.5
+          const steep = Math.hypot(gx, gz)
+          const intoIt = steep > 1e-3 ? (fwd.x * gx + fwd.z * gz) / steep : 0 // 1 = straight up the slope
+          if ((input.forward && ahead > CLIMB_MIN_SLOPE) || (steep > CLIMB_MIN_SLOPE && intoIt > 0.3)) {
             toCustom('climb')
             g.climb = 'terrain'
           }
