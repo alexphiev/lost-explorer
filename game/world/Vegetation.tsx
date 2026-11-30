@@ -134,7 +134,8 @@ function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow, origins }: 
 
 /**
  * The geometry with a per-instance `origin` (root x, y, z, scale) for shrubMaterial. Shares the source's
- * attributes; on cleanup only the origin buffer is released (disposing the wrapper as is would free the shared ones).
+ * attributes. Never disposed by hand: an effect cleanup that stripped it ran under React StrictMode while the
+ * mesh still used it (WebGPU: "vertex attribute slot … not present"); the small origin buffer goes with the GC.
  */
 export function useOrigins(geo: THREE.BufferGeometry, items: Instance[], sink: number, on = true) {
   const g = useMemo(() => {
@@ -147,15 +148,6 @@ export function useOrigins(geo: THREE.BufferGeometry, items: Instance[], sink: n
     w.setAttribute('origin', new THREE.InstancedBufferAttribute(o, 4))
     return w
   }, [geo, items, sink, on])
-  useEffect(
-    () => () => {
-      if (g === geo) return
-      for (const name of Object.keys(g.attributes)) if (name !== 'origin') g.deleteAttribute(name)
-      g.setIndex(null)
-      g.dispose()
-    },
-    [g, geo],
-  )
   return g
 }
 
