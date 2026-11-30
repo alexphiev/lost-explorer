@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { runStore } from './run'
-import { BERRY_ENERGY, eatBerries, campRest, checkEnd, climb, explore, hoursUsed, LIMIT_HOURS, makeCamp, newRun, observe, TIME_SCALE, type RunState } from '@/game/core/travel'
+import { BERRY_ENERGY, BERRY_RESERVE, eatBerries, campRest, checkEnd, climb, explore, hoursUsed, limitHours, makeCamp, newRun, observe, type RunState } from '@/game/core/travel'
 import { generateValley, type Point, type Valley } from '@/game/core/valley'
 import type { Best, SavedRun } from './save'
 import { levelById } from '@/game/core/levels'
@@ -14,8 +14,6 @@ export interface Result {
   previous: Best | null
 }
 
-/** 1 real second in the 3D scene = 20 game seconds (3 real minutes ≈ 1 game hour). */
-export const SCENE_TIME_SCALE = TIME_SCALE
 
 interface Journey {
   /** campaign level id, null for a free valley (?seed=) */
@@ -39,27 +37,29 @@ interface Journey {
   enterScene: () => void
   /** Ate berry bush `i` at tile-local (x, z) (+energy goes through runStore.fatigue). */
   eat: (i: number, localX: number, localZ: number) => void
-  /** At the camp, on foot: settle what the scene spent so far, then rest an hour or sleep until dawn. */
-  campRest: (localX: number, localZ: number, seconds: number, sleep: boolean) => void
+  /** At the camp, on foot: settle what the scene spent so far, then rest a while (a few minutes pass on the clock). */
+  campRest: (localX: number, localZ: number, seconds: number) => void
   /** Pitch (spot given) or pack up (null) the camp at tile-local (x, z). */
   setCamp: (spot: { x: number; z: number; quality: number; fire: boolean; verdict: string } | null) => void
   /** On foot: what the player sees from tile-local (x, z) (fog, trail, clues). Returns new journal lines, if any. */
-  observe: (localX: number, localZ: number, eye: number, night: boolean, hour: number) => string[]
+  observe: (localX: number, localZ: number, eye: number, night: boolean, hour: number) => string[] // view: runStore.view
   /** back to the map from the 3D scene; `local*` = player position in the tile, `seconds` = real time spent */
   leaveScene: (localX: number, localZ: number, seconds: number, climbed: boolean) => void
 }
 
 /** The run as it would be on leaving the 3D scene now: position, time spent, cold and falls committed. */
 function settleScene(valley: Valley, run: RunState, center: Point, localX: number, localZ: number, seconds: number): RunState {
-  const hours = (seconds * SCENE_TIME_SCALE) / 3600
+  const hours = (seconds * run.scale) / 3600
   const r0 = runStore.getState()
   // out of health or out of time first: arriving then is too late
-  const canWin = run.health - r0.injury > 0 && hoursUsed(run) + hours < LIMIT_HOURS
+  const canWin = run.health - r0.injury > 0 && hoursUsed(run) + hours < limitHours(run)
   let next = explore(valley, run, center.x + localX, center.z + localZ, hours, canWin)
   // effort and cold spent energy, falls and the cold of the night hurt (all accumulated by the scene)
   const r = runStore.getState()
+  // the cold wears the reserve as well as energy; effort only energy (and a share of the reserve, see Player)
+  const reserve = Math.min(100, Math.max(0, (next.reserve ?? 100) - r.reserveLoss - r.coldLoss))
   const spent = r.coldLoss + r.fatigue
-  if (spent !== 0) next = { ...next, energy: Math.min(100, Math.max(0, next.energy - spent)) }
+  next = { ...next, reserve, energy: Math.min(reserve, Math.max(0, next.energy - spent)) }
   if (r.injury > 0) next = { ...next, health: Math.max(0, next.health - r.injury) }
   return checkEnd(next)
 }
@@ -107,20 +107,21 @@ export const useJourney = create<Journey>((set, get) => ({
   observe: (localX, localZ, eye, night, hour) => {
     const { valley, run, sceneCenter } = get()
     if (!valley || !run || !sceneCenter) return []
-    const o = observe(valley, run, sceneCenter.x + localX, sceneCenter.z + localZ, eye, night, hour)
+    const o = observe(valley, run, sceneCenter.x + localX, sceneCenter.z + localZ, eye, night, hour, runStore.getState().view)
     if (o.state !== run) set({ run: o.state })
     return o.lines
   },
-  campRest: (localX, localZ, seconds, sleep) => {
+  campRest: (localX, localZ, seconds) => {
     const { valley, run, sceneCenter } = get()
     if (!valley || !run || !sceneCenter) return
     const settled = settleScene(valley, run, sceneCenter, localX, localZ, seconds)
     runStore.getState().coldLoss = 0
     runStore.getState().injury = 0
     runStore.getState().fatigue = 0
+    runStore.getState().reserveLoss = 0
     // a new visit starts now: the autosave triggered by `set` must not count the last one twice
     runStore.getState().sceneEnteredAt = performance.now()
-    const next = settled.status === 'playing' ? campRest(settled, sleep) : settled
+    const next = settled.status === 'playing' ? campRest(settled) : settled
     set({ run: next, layer: next.status === 'playing' ? 'scene' : 'map' })
   },
   setCamp: (spot) => {
@@ -134,6 +135,7 @@ export const useJourney = create<Journey>((set, get) => ({
     const { run, sceneCenter } = get()
     if (!run || !sceneCenter || run.eaten?.includes(i)) return
     runStore.getState().fatigue -= BERRY_ENERGY
+    runStore.getState().reserveLoss -= BERRY_RESERVE
     set({ run: eatBerries(run, i, sceneCenter.x + localX, sceneCenter.z + localZ) })
   },
   enterScene: () => {
@@ -149,6 +151,7 @@ export const useJourney = create<Journey>((set, get) => ({
     runStore.getState().coldLoss = 0
     runStore.getState().injury = 0
     runStore.getState().fatigue = 0
+    runStore.getState().reserveLoss = 0
     if (climbed && next.status === 'playing') next = climb(valley, next).state
     // the scene stays where it is (paused behind the map) until a map walk moves you
     set({ run: next, layer: 'map' })

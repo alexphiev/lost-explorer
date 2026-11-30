@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { float, mx_noise_float, normalWorld, positionWorld, sin, smoothstep, vec3 } from 'three/tsl'
+import { withHillShadow } from './hillShadow'
 
 /**
  * Procedural "texture" for flat-shaded low-poly surfaces: a brightness/hue variation computed on the GPU
@@ -23,12 +24,12 @@ export function terrainMaterial() {
   const strata = sin(positionWorld.y.mul(2.2).add(mx_noise_float(positionWorld.xz.mul(0.3)).mul(2.5))).mul(0.07).mul(steep)
   const speck = smoothstep(0.55, 0.8, mx_noise_float(positionWorld.xz.mul(4.0))).mul(0.08).mul(float(1).sub(steep))
   mat.colorNode = surfaceVariation(1.2).add(strata).sub(speck)
-  return mat
+  return withHillShadow(mat)
 }
 
 /** Lambert with the procedural variation (rocks, wood). */
 export function texturedLambert(amount = 1, scale = 1, vertexColors = false) {
   const mat = new THREE.MeshLambertNodeMaterial({ vertexColors, flatShading: true })
   mat.colorNode = surfaceVariation(amount, scale)
-  return mat
+  return withHillShadow(mat)
 }

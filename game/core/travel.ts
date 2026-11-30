@@ -5,13 +5,28 @@ import { isScrub, MAX_DOWNHILL, MAX_UPHILL, type Valley } from './valley'
 import { createFog, revealAround, revealViewshed } from './viewshed'
 import { CLUES, GOALS, type ClueKind } from './goals'
 
-export const DAYS_ALLOWED = 3
-/** Game seconds per real second while on foot: 1 real minute = 2.4 game hours, 30 real minutes = 3 days. */
-export const TIME_SCALE = 144
-/** The level is lost this many game hours after it started (day 1, 08:00 → day 4, 08:00). */
-export const LIMIT_HOURS = DAYS_ALLOWED * 24
 /** Game hours since the level started. */
-export const hoursUsed = (s: { day: number; hour: number }) => (s.day - 1) * 24 + s.hour - 8
+export const hoursUsed = (s: { day: number; hour: number; start: number; rested?: number }) => (s.day - 1) * 24 + s.hour - s.start - (s.rested ?? 0)
+/** Game hours the level allows (Infinity: no time limit). */
+export const limitHours = (s: { scale: number; limitMin?: number }) => (s.limitMin ? (s.limitMin * 60 * s.scale) / 3600 : Infinity)
+/** Real minutes left before the level is lost, or null with no limit. */
+export const minutesLeft = (s: { day: number; hour: number; start: number; rested?: number; scale: number; limitMin?: number }, extraGameHours = 0) =>
+  s.limitMin ? Math.max(0, s.limitMin - ((hoursUsed(s) + extraGameHours) * 60) / s.scale) : null
+/**
+ * Energy works like stamina: effort drains it fast, walking and standing still give it back, but only up to the
+ * reserve. The reserve wears down slowly (a share of every effort, plus hunger) and only rest at a camp or food
+ * restores it. Rates per real minute; negative = recovery.
+ */
+export const STAMINA = { idle: -60, walk: -25, run: 14, uphill: 12 /* per m/s of climb on foot */, climb: 16, swim: 10 }
+/** seconds after an effort before energy starts coming back (as in most games) */
+export const STAMINA_REGEN_DELAY = 1.2
+export const RESERVE_WEAR = 0.2 // share of the energy spent by effort that the reserve loses too
+export const RESERVE_HUNGER_PER_MIN = 0.3
+/** A rest at the camp: one game hour (it doesn't count against the level's time limit) for this much energy. */
+export const REST_ENERGY = 30
+export const BERRY_RESERVE = 15
+export const NIGHT_COLD_PER_MIN = 0.6 // energy, away from a camp fire in the dark
+export const STARVING_PER_MIN = 6 // health, once energy is empty
 export const DAY_START = 7 // hour the sun rises
 export const NIGHTFALL = 20 // hour walking stops
 const CHUNK_HOURS = 2
@@ -115,6 +130,16 @@ export interface RunState {
   lightSeen?: boolean
   /** the camp you set up (world position), until you pack it up */
   camp?: Camp | null
+  /** 0..100: how high energy can come back without rest (stamina ceiling); worn by effort and hunger */
+  reserve?: number
+  /** game hours spent resting at camps: they move the clock but don't count against the time limit */
+  rested?: number
+  /** the level's clock (see LevelTime): start hour, game seconds per real second, real-minute limit */
+  start: number
+  scale: number
+  limitMin?: number
+  /** journal line when time runs out */
+  end?: string
 }
 
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
@@ -150,30 +175,26 @@ export function makeCamp(s: RunState, camp: Camp, verdict: string): RunState {
 }
 
 /**
- * Rest at the camp: one hour, or sleep until 07:00. Recovery scales with the camp's quality;
- * a bad camp makes a cold night that can hurt.
+ * Rest at the camp for an hour: +REST_ENERGY to energy and to the reserve (a cold, bad spot gives less).
+ * The clock moves on an hour (the light changes) but the time limit doesn't count it.
  */
-export function campRest(s: RunState, sleep: boolean): RunState {
+export function campRest(s: RunState): RunState {
   const c = s.camp
   if (!c || s.status !== 'playing') return s
-  const hours = sleep ? (s.hour >= DAY_START ? 24 - s.hour + DAY_START : DAY_START - s.hour) : 1
-  const k = 0.3 + 0.7 * c.quality
-  let energy = Math.min(100, s.energy + (sleep ? 9 : 15) * hours * k)
-  let health = Math.min(100, s.health + (sleep ? 4 : 3) * hours * k)
-  let message: string
-  if (sleep) {
-    const cold = Math.max(0, 0.45 - c.quality) * 40 // a freezing, sleepless night on a bad spot
-    health = Math.max(0, health - cold)
-    energy = Math.max(0, energy - cold * 0.5)
-    message = cold > 5 ? 'A freezing night: you barely sleep, and wake up stiff and cold.' : c.quality > 0.7 ? 'You sleep well by the fire and wake up rested.' : 'You sleep, on and off, until dawn.'
-  } else message = `You rest for an hour. +${Math.round(15 * k)} energy.`
+  const hours = 1
+  const k = (0.7 + 0.3 * c.quality) * (isNight(s.hour) && !c.fire ? 0.6 : 1)
+  const gain = Math.round(REST_ENERGY * k)
+  const reserve = Math.min(100, (s.reserve ?? 100) + gain)
+  const energy = Math.min(reserve, s.energy + gain)
+  const health = Math.min(100, s.health + 8 * k)
+  const message = `You rest for an hour${c.fire ? ' by the fire' : ''}. +${gain} energy.`
   let hour = s.hour + hours
   let day = s.day
   while (hour >= 24) {
     hour -= 24
     day++
   }
-  return checkEnd({ ...s, hour, day, energy, health, log: [...s.log, { kind: sleep ? 'sleep' : 'rest', message }] })
+  return checkEnd({ ...s, hour, day, energy, reserve, health, rested: (s.rested ?? 0) + hours, log: [...s.log, { kind: 'rest', message }] })
 }
 
 function withStop(s: RunState, stop: Stop): { state: RunState; stop: Stop } {
@@ -184,7 +205,19 @@ function withStop(s: RunState, stop: Stop): { state: RunState; stop: Stop } {
  * What you come across standing at (x, z): small clues within CLUE_NEAR, cairns as soon as they are on the map,
  * and a small goal within GOAL_NEAR. Returns the state with them pinned (unchanged object if nothing new) and the journal lines.
  */
-function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, night = false, eye = 1.7): { state: RunState; lines: string[] } {
+/** How wide the player sees around the camera's direction (radians from the centre line; the screen is ~±45°). */
+const VIEW_HALF_ANGLE = 0.9
+/**
+ * `view`: where the camera looks (horizontal unit vector). With it, a clue is only found if it is on screen
+ * (within VIEW_HALF_ANGLE, or right at your feet) and not hidden behind the ground. Without it (looking around
+ * from a viewpoint), every direction counts.
+ */
+function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, night = false, eye = 1.7, view?: { x: number; z: number }): { state: RunState; lines: string[] } {
+  const seen = (tx: number, tz: number, d: number, h: number) => {
+    if (!view || d < 3) return true
+    const cos = ((tx - x) * view.x + (tz - z) * view.z) / d
+    return cos > Math.cos(VIEW_HALF_ANGLE) && inSight(v, x, z, eye, tx, tz, h)
+  }
   const lines: string[] = []
   let found = s.found ?? []
   let marks = s.marks ?? []
@@ -196,7 +229,13 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
     const close = d < (def.night && !def.far ? 80 : CLUE_NEAR)
     const farSeen = def.far && d < (def.night ? LIGHT_RANGE : CAIRN_SIGHT) && inSight(v, x, z, eye, c.x, c.z, def.night ? 3 : 1.5)
     if (!close && !farSeen) return
+    if (!seen(c.x, c.z, d, def.night ? 3 : 1)) return // near enough, but you haven't looked its way
     found = [...found, i]
+    if (c.broken) {
+      marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: 'Broken trail post', day: s.day, hour, clue: c.kind }]
+      lines.push('A trail post with the red and white mark, but its arrow has snapped off and lies in the grass at its foot. Which way now? You’ll have to read the land and find the next mark yourself.')
+      return
+    }
     marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: def.name, day: s.day, hour, clue: c.kind, bearing: c.bearing }]
     lines.push(def.text.replace('{dir}', compassName(c.bearing)))
   })
@@ -205,7 +244,7 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
   let lightSeen = !!s.lightSeen
   if (night && !lightSeen) {
     const d = Math.hypot(v.goal.x - x, v.goal.z - z)
-    if (d < GOAL_LIGHT_RANGE && inSight(v, x, z, eye, v.goal.x, v.goal.z, 4)) {
+    if (d < GOAL_LIGHT_RANGE && inSight(v, x, z, eye, v.goal.x, v.goal.z, 4) && seen(v.goal.x, v.goal.z, d, 4)) {
       lightSeen = true
       marks = [...marks, { kind: 'light', x: v.goal.x, z: v.goal.z, label: 'A light in the dark', day: s.day, hour }]
       lines.push(`Far to the ${compassName(bearingTo(x, z, v.goal.x, v.goal.z))}, a light in the dark: ${GOALS[v.goal.kind].light}.`)
@@ -240,10 +279,17 @@ export function newRun(v: Valley): RunState {
   // looking around from where you woke up
   revealViewshed(v.map, fog, v.start.x, v.start.z, 4, 450)
   revealAround(v.map, fog, v.start.x, v.start.z, 60)
+  const t = v.time
   return {
     day: 1,
-    hour: 8,
+    hour: t.start,
+    start: t.start,
+    scale: t.scale ?? 1,
+    limitMin: t.limitMin,
+    end: t.end,
     energy: 100,
+    reserve: 100,
+    rested: 0,
     health: 100,
     x: v.start.x,
     z: v.start.z,
@@ -254,7 +300,7 @@ export function newRun(v: Valley): RunState {
     rolls: 0,
     marks: [],
     found: [],
-    log: [{ kind: 'start', message: `Day 1, 08:00. You wake up lost. ${v.intro ?? GOALS[v.goal.kind].intro} You have ${DAYS_ALLOWED} days.` }],
+    log: [{ kind: 'start', message: `${formatHour(t.start)}. You wake up lost. ${v.intro ?? GOALS[v.goal.kind].intro}${t.limitMin ? ` You have about ${t.limitMin} minutes.` : ''}` }],
   }
 }
 
@@ -445,8 +491,8 @@ export function climb(v: Valley, s: RunState): { state: RunState; stop: Stop } {
   const spotted = spotClues(v, s, s.x, s.z)
   s = spotted.state
   const clueText = spotted.lines.length ? ` ${spotted.lines.join(' ')}` : ''
-  const hour = s.hour + 1
-  const state = { ...s, hour, energy: s.energy - 10, marks: addMark(s, 'view', s.x, s.z, `Viewpoint (${Math.round(heightAt(v.map, s.x, s.z))} m)`) }
+  // the time it takes is already spent on foot in the scene
+  const state = { ...s, energy: s.energy - 10, marks: addMark(s, 'view', s.x, s.z, `Viewpoint (${Math.round(heightAt(v.map, s.x, s.z))} m)`) }
   const view = rel > 0.6 ? 'From this height the land spreads out below you.' : 'Trees and hills block most of the view.'
   // smoke rises high: from a viewpoint you can spot it even when the village itself is hidden
   const dist = Math.hypot(s.x - v.village.x, s.z - v.village.z)
@@ -461,32 +507,14 @@ export function climb(v: Valley, s: RunState): { state: RunState; stop: Stop } {
   return withStop(state, { kind: spotted.lines.length ? 'clue' : 'climb', message: `You climb and look around. ${view}${clueText}` })
 }
 
-/** Rest 1 h by day, or sleep until morning at night. Running out of days loses the run. */
-export function rest(_v: Valley, s: RunState): { state: RunState; stop: Stop } {
-  if (s.status !== 'playing') return { state: s, stop: { kind: 'refused', message: 'The journey is over.' } }
-  if (!isNight(s.hour)) {
-    const state = { ...s, hour: s.hour + 1, energy: Math.min(100, s.energy + 20), health: Math.min(100, s.health + 8) }
-    return withStop(state, { kind: 'rest', message: `You rest for an hour. +20 energy${s.health < 100 ? ', +8 health' : ''}.` })
-  }
-  const day = s.hour >= NIGHTFALL ? s.day + 1 : s.day
-  if (day > DAYS_ALLOWED) {
-    return withStop({ ...s, day, hour: DAY_START, status: 'lost' }, {
-      kind: 'lost',
-      message: `Day ${day} dawns and nobody is looking for you here any more. You did not make it.`,
-    })
-  }
-  const state = { ...s, day, hour: DAY_START, marks: addMark(s, 'camp', s.x, s.z, `Night camp, day ${s.day}`), energy: Math.min(100, s.energy + 60), health: Math.min(100, s.health + 30) }
-  return withStop(state, { kind: 'sleep', message: `You sleep under the stars. Day ${day}, 07:00. +60 energy${s.health < 100 ? ', +30 health' : ''}.` })
-}
-
-/** Out of time (72 h) or out of health: the level is lost. */
+/** Out of time (the level's limit) or out of health: the level is lost. */
 export function checkEnd(s: RunState): RunState {
   if (s.status !== 'playing') return s
   if (s.health <= 0) {
     return { ...s, health: 0, status: 'lost', log: [...s.log, { kind: 'lost', message: 'Exhausted, frozen and hurt, you collapse. Nobody finds you in time.' }] }
   }
-  if (hoursUsed(s) >= LIMIT_HOURS) {
-    return { ...s, status: 'lost', log: [...s.log, { kind: 'lost', message: `Day ${DAYS_ALLOWED + 1} dawns and nobody is looking for you here any more. You did not make it.` }] }
+  if (hoursUsed(s) >= limitHours(s)) {
+    return { ...s, status: 'lost', log: [...s.log, { kind: 'lost', message: s.end ?? 'Time ran out. You did not make it.' }] }
   }
   return s
 }
@@ -496,7 +524,7 @@ export function checkEnd(s: RunState): RunState {
  * farther when higher up, short at night), draws the trail, and finds clues. Returns the new state only if
  * clues were found (fog and trail are mutated in place), with the journal lines.
  */
-export function observe(v: Valley, s: RunState, x: number, z: number, eye: number, night: boolean, hour: number): { state: RunState; lines: string[] } {
+export function observe(v: Valley, s: RunState, x: number, z: number, eye: number, night: boolean, hour: number, view?: { x: number; z: number }): { state: RunState; lines: string[] } {
   if (s.status !== 'playing') return { state: s, lines: [] }
   const rel = (heightAt(v.map, x, z) - v.map.minHeight) / Math.max(1, v.map.maxHeight - v.map.minHeight)
   const radius = night ? 150 : 400 + rel * 300 + Math.min(300, eye * 15)
@@ -505,7 +533,7 @@ export function observe(v: Valley, s: RunState, x: number, z: number, eye: numbe
   // the trail on the map: a point every ~20 m
   const n = s.path.length
   if (n < 2 || Math.hypot(x - s.path[n - 2], z - s.path[n - 1]) > 20) s.path.push(x, z)
-  const spotted = spotClues(v, s, x, z, hour, night, eye)
+  const spotted = spotClues(v, s, x, z, hour, night, eye, view)
   if (!spotted.lines.length) return { state: spotted.state === s ? s : spotted.state, lines: [] }
   const stop: Stop = { kind: 'clue', message: spotted.lines.join(' ') }
   return { state: { ...spotted.state, log: [...spotted.state.log, stop] }, lines: spotted.lines }

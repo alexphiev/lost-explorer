@@ -7,7 +7,7 @@ import type { Point } from '@/game/core/valley'
  */
 const PROGRESS_KEY = 'bearing:progress:v1'
 // v2: the 3 km on-foot world (redesign); v1 runs were on the old 12 km map and are not resumed
-const runKey = (seed: string) => `bearing:run:v2:${seed}`
+const runKey = (seed: string) => `bearing:run:v3:${seed}`
 
 export interface Best {
   /** real play time */

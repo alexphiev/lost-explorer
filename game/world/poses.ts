@@ -58,14 +58,20 @@ export function climbPose(pitch: number, sway: number, out: Pose) {
 }
 
 /** Scrambling on a steep walkable slope (25–40°): crouched, hands brushing the slope ahead. */
+/**
+ * Scrambling up steep ground (~35–42°) on all fours: the torso bends down toward the slope and the hands reach
+ * up it in turn, each with the opposite leg (a crawl). `amount` 0..1 blends it in.
+ */
 export function scrambleArms(phase: number, amount: number, out: Pose) {
   const a = phase * TAU
   for (let i = 0; i < 2; i++) {
     const s = Math.sin(a + (1 - i) * Math.PI)
-    out.armX[i] = out.armX[i] * (1 - amount) + (-0.9 - 0.35 * s) * amount
-    out.fore[i] = out.fore[i] * (1 - amount) + -0.25 * amount
+    // forward reach, then the hand presses down and back as the body moves past it
+    out.armX[i] = out.armX[i] * (1 - amount) + (-1.0 - 0.5 * s) * amount
+    out.fore[i] = out.fore[i] * (1 - amount) + (-0.35 + 0.2 * s) * amount
+    out.armZ[i] = out.armZ[i] * (1 - amount) + (i === 0 ? 0.18 : -0.18) * amount
   }
-  out.lean += 0.45 * amount
+  out.lean += 0.85 * amount
 }
 
 /** Pulling up over the top edge: t 0 → 1. */
@@ -130,6 +136,22 @@ const TRIP = [
   [0.9, -0.3, 0.45, 0, 0.2, -1.3, 0.1, 1.4, 1.0, -0.4, -0.3], // one foot planted, rising
   [1, 0, 0, 0, 0.05, 0, 0, 0.05, 0.05, 0, -0.2], // standing
 ]
+// Running down a slope too steep: you pitch forward, tuck and roll twice down the hill, sprawl, then get up.
+// bodyPitch goes round twice (4π) and is set directly (not eased) by Player while rolling.
+const R = Math.PI
+const TUMBLE = [
+  [0, 0, 0.15, 0, 0.2, -0.6, 0.3, 0.6, 0.5, -0.4, -0.5], // mid-stride
+  [0.08, -0.12, 0.8, 0, 0.35, -0.9, 0.3, 0.9, 0.9, -1.7, -0.2], // pitching forward, arms out
+  [0.16, -0.45, 1.7, 0, 0.5, -1.8, -1.6, 2.1, 2.1, -1.4, -0.6], // hands down, tucking in
+  [0.28, -0.6, R + 0.2, 0.05, 0.5, -2.0, -1.9, 2.3, 2.3, -0.9, -1.6], // over the shoulders
+  [0.4, -0.55, 2 * R, 0.08, 0.45, -1.9, -1.8, 2.2, 2.2, -1.0, -1.5], // round once, still tucked
+  [0.52, -0.6, 3 * R + 0.2, 0.1, 0.5, -2.0, -1.9, 2.3, 2.3, -0.9, -1.6], // and again
+  [0.64, -0.82, 4 * R + 1.45, 0.12, 0.05, -0.15, 0.05, 0.35, 0.6, -1.6, -1.1], // sprawled face down
+  [0.76, -0.82, 4 * R + 1.45, 0.06, 0.05, -0.15, 0.05, 0.4, 0.6, -1.6, -1.0], // winded
+  [0.86, -0.5, 4 * R + 1.1, 0, 0.1, -1.15, -1.0, 1.6, 1.55, -1.2, -0.1], // hands and knees
+  [0.93, -0.3, 4 * R + 0.45, 0, 0.2, -1.3, 0.1, 1.4, 1.0, -0.4, -0.3], // one foot planted
+  [1, 0, 4 * R, 0, 0.05, 0, 0, 0.05, 0.05, 0, -0.2], // standing
+]
 const CRUMPLE = [
   [0, 0, 0, 0, 0.1, -0.3, -0.3, 0.4, 0.4, -0.5, -0.3], // feet hit the ground
   [0.1, -0.5, 0.35, 0, 0.4, -1.6, -1.5, 2.2, 2.2, -0.9, -0.4], // legs buckle into a deep squat
@@ -143,7 +165,7 @@ const mix = (a: number[], b: number[], w: number, k: number) => a[k] + (b[k] - a
 
 /** A fall: `kind` 0 = trip forward (hands and knees, lie flat, get up), 1 = crumple on a hard landing. t 0 → 1. */
 export function fallPose(t: number, kind: number, out: Pose) {
-  const keys = kind === 0 ? TRIP : CRUMPLE
+  const keys = kind === 0 ? TRIP : kind === 2 ? TUMBLE : CRUMPLE
   let i = 0
   while (i < keys.length - 2 && t > keys[i + 1][0]) i++
   const a = keys[i]
@@ -151,7 +173,8 @@ export function fallPose(t: number, kind: number, out: Pose) {
   const u = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0] || 1)))
   const w = u * u * (3 - 2 * u)
   out.bodyY = mix(a, b, w, 1)
-  out.bodyPitch = mix(a, b, w, 2)
+  // the roll turns at an even pace (no stop at every key)
+  out.bodyPitch = mix(a, b, kind === 2 ? u : w, 2)
   out.bodyRoll = mix(a, b, w, 3)
   out.bodyYaw = 0
   out.lean = mix(a, b, w, 4)

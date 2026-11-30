@@ -5,6 +5,9 @@ import * as THREE from 'three/webgpu'
 import { CuboidCollider, HeightfieldCollider, RigidBody } from '@react-three/rapier'
 import { worldRel, type Terrain as TerrainData } from '@/game/core/terrain'
 import { terrainMaterial } from '@/game/render/tsl/surface'
+import { hillLight, hillSide } from '@/game/core/hillshade'
+import { setHillData } from '@/game/render/tsl/hillShadow'
+import { SUN_DIR } from './Daylight'
 import type { EcoGrid } from '@/game/core/flora'
 import type { Ecotope } from '@/game/core/ecology'
 
@@ -81,8 +84,27 @@ function buildGeometry(t: TerrainData, ix0: number, iz0: number, count: number, 
   const color = new THREE.Color()
   let p = 0
 
-  const vx = (ix: number, iz: number, out: THREE.Vector3) =>
-    out.set(ix * cell - t.size / 2, t.heights[iz * n + ix], iz * cell - t.size / 2)
+  // Coarse chunks skip vertices: a stream or a narrow river bed between two of them was filled in, so far water
+  // sank under the ground and popped back as you came closer. Near water, a coarse vertex takes the lowest
+  // height around it, keeping the bed open.
+  const r = step >> 1
+  const heightOf = (ix: number, iz: number) => {
+    const h = t.heights[iz * n + ix]
+    if (step === 1 || !grid) return h
+    let wet = false
+    for (let dz = -r; dz <= r && !wet; dz += r) {
+      for (let dx = -r; dx <= r && !wet; dx += r) {
+        if (grid.at((ix + dx) * cell - t.size / 2, (iz + dz) * cell - t.size / 2) === 'water') wet = true
+      }
+    }
+    if (!wet) return h
+    let m = h
+    for (let jz = Math.max(0, iz - r); jz <= Math.min(n - 1, iz + r); jz++) {
+      for (let jx = Math.max(0, ix - r); jx <= Math.min(n - 1, ix + r); jx++) m = Math.min(m, t.heights[jz * n + jx])
+    }
+    return m
+  }
+  const vx = (ix: number, iz: number, out: THREE.Vector3) => out.set(ix * cell - t.size / 2, heightOf(ix, iz), iz * cell - t.size / 2)
 
   const pushTri = (moist: number) => {
     ab.subVectors(b, a)
@@ -168,12 +190,58 @@ function Chunk({ terrain, cx, cz, detailed, material, grid }: { terrain: Terrain
   )
   // the geometry is passed as a prop: R3F won't free it for us
   useEffect(() => () => geometry.dispose(), [geometry])
-  return <mesh geometry={geometry} material={material} receiveShadow />
+  // near chunks also cast: ridges, banks and cliffs shade the ground around you (the shadow map covers ~90 m;
+  // farther, the hills' shadows come from the hill-shadow texture)
+  return <mesh geometry={geometry} material={material} receiveShadow castShadow={detailed} />
+}
+
+const HILL_STRIDE = 2 // one sample every 2 terrain cells (~7.8 m)
+const HILL_ROWS_PER_TICK = 24
+
+/**
+ * Keeps the hill-shadow texture in step with the sun: computed in full when the scene starts, then, when the
+ * sun has turned by more than ~0.7°, recomputed a few rows at a time (no hitch) and swapped in when done.
+ */
+function useHillShadows(terrain: TerrainData) {
+  useEffect(() => {
+    const side = hillSide(terrain, HILL_STRIDE)
+    const baked = new THREE.Vector3()
+    let work: Uint8Array | null = null
+    let row = 0
+    const sun = new THREE.Vector3()
+    const start = () => {
+      sun.copy(SUN_DIR)
+      work = new Uint8Array(side * side)
+      row = 0
+    }
+    const tick = () => {
+      if (!work) {
+        if (baked.lengthSq() === 0 || baked.angleTo(SUN_DIR) > 0.012) start()
+        else return
+      }
+      const end = Math.min(side, row + (baked.lengthSq() === 0 ? side : HILL_ROWS_PER_TICK))
+      hillLight(terrain, sun, HILL_STRIDE, work!, row, end)
+      row = end
+      if (row >= side) {
+        setHillData(work!, side, terrain.size)
+        baked.copy(sun)
+        work = null
+      }
+    }
+    // first pass shortly after the sun is placed (Daylight sets SUN_DIR in its frame loop)
+    const first = window.setTimeout(tick, 300)
+    const id = window.setInterval(tick, 120)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(id)
+    }
+  }, [terrain])
 }
 
 export default function Terrain({ terrain, grid }: { terrain: TerrainData; grid?: EcoGrid }) {
   const material = useMemo(terrainMaterial, [])
   useEffect(() => () => material.dispose(), [material])
+  useHillShadows(terrain)
   const chunks = terrain.segments / CHUNK_CELLS
   const chunkSize = CHUNK_CELLS * (terrain.size / terrain.segments)
   const lodFor = useCallback(() => {

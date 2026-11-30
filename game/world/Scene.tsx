@@ -1,25 +1,22 @@
 'use client'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Vector3 } from 'three/webgpu'
 import { KeyboardControls } from '@react-three/drei'
 import { Physics } from '@react-three/rapier'
 import { createRenderer } from '@/game/render/renderer'
 import { useSettings } from '@/game/state/settings'
 import { runStore } from '@/game/state/run'
-import { SCENE_TIME_SCALE, useJourney } from '@/game/state/journey'
+import { useJourney } from '@/game/state/journey'
 import { heightAt, sampleWorld } from '@/game/core/terrain'
 import { buildEcoGrid, placeFlora } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
 import { anchorIn, placeScrub, placeBerries, placeDecor, placeGround, placeVillage, safeSpawn } from '@/game/core/placement'
-import { BERRY_ENERGY, DAY_START, DAYS_ALLOWED, formatHour, HURT, LIMIT_HOURS, NIGHTFALL, TIME_SCALE } from '@/game/core/travel'
+import { BERRY_ENERGY, DAY_START, formatHour, HURT, hoursUsed, limitHours, minutesLeft, NIGHT_COLD_PER_MIN, NIGHTFALL, RESERVE_HUNGER_PER_MIN, STARVING_PER_MIN } from '@/game/core/travel'
 
-/** Energy lost per game hour to the night cold away from a camp's fire, and health lost per game hour with no energy left. */
-const NIGHT_COLD = 4
 /** metres: within this of your camp you are "at camp" (rest, sleep, the fire's warmth) */
 const CAMP_NEAR = 12
-const STARVING = 5
-import type { Point, Valley } from '@/game/core/valley'
+import { trailMarks, type Point, type Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
 import Terrain from './Terrain'
@@ -31,7 +28,7 @@ import Daylight, { DaylightFog, SUN_DIR } from './Daylight'
 import PostFX from './PostFX'
 import Village from './Village'
 import { placeTraces } from '@/game/core/traces'
-import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, NorthStar, SummitTree } from './Landmarks'
+import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, GrMarks, NorthStar, SummitTree, type GrMarkSpot } from './Landmarks'
 import { campSpot, campVerdict } from '@/game/core/camp'
 import Decor, { LOG_HALF, LOG_R } from './Decor'
 
@@ -49,6 +46,137 @@ function Heading({ target }: { target: React.RefObject<HTMLDivElement | null> })
     camera.getWorldDirection(fwd)
     const deg = ((Math.atan2(fwd.x, -fwd.z) * 180) / Math.PI + 360) % 360 // clockwise from north (−z)
     el.style.transform = `translateX(${COMPASS_W / 2 - (deg + 360) * PX_PER_DEG}px)`
+  })
+  return null
+}
+
+/**
+ * First display: compile every material for the scene as it stands, then let a few frames settle (vegetation
+ * chunks, the hill-shadow texture), and only then call `onReady`. Until then the scene is hidden under the
+ * loading card, physics is paused and nothing is counted (no empty sky, no fall, no energy lost).
+ */
+function WarmUp({ onReady }: { onReady: () => void }) {
+  const frames = useRef(0)
+  const compiled = useRef(false)
+  const since = useRef(performance.now())
+  const done = useRef(false)
+  const { gl, scene, camera } = useThree()
+  useEffect(() => {
+    let alive = true
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = gl as any
+    Promise.resolve(r.compileAsync ? r.compileAsync(scene, camera) : null)
+      .catch(() => null)
+      .then(() => {
+        if (alive) compiled.current = true
+      })
+    return () => {
+      alive = false
+    }
+  }, [gl, scene, camera])
+  useFrame(() => {
+    if (done.current) return
+    frames.current++
+    if (compiled.current && frames.current > 30 && performance.now() - since.current > 900) {
+      done.current = true
+      onReady()
+    }
+  })
+  return null
+}
+
+/**
+ * Puts each GR mark between two posts on something by the trail: the nearest trunk or rock within 5 m (the mark
+ * faces whoever comes along the trail), else a small painted stone at the trail's edge. Local coordinates.
+ */
+function paintGrMarks(terrain: ReturnType<typeof sampleWorld>, veg: { conifers: Instance[]; broadleaves: Instance[]; rocks: Instance[] }, marks: { x: number; z: number; toward: number }[]): GrMarkSpot[] {
+  return marks.map((m) => {
+    const x = m.x - terrain.centerX
+    const z = m.z - terrain.centerZ
+    const t = (m.toward * Math.PI) / 180
+    // heading on the trail (x east, z south); the mark faces back toward the walker coming
+    const hx = Math.sin(t)
+    const hz = -Math.cos(t)
+    let best: { it: Instance; d: number; rock: boolean } | null = null
+    const look = (l: Instance[], rock: boolean) => {
+      for (const it of l) {
+        const dx = it.x - x
+        const dz = it.z - z
+        if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue
+        if (rock ? it.sp === ROCK_STONE : it.sp === CON_DWARF) continue
+        const d = Math.hypot(dx, dz)
+        if (d < 5 && (!best || d < best.d)) best = { it, d, rock }
+      }
+    }
+    look(veg.conifers, false)
+    look(veg.broadleaves, false)
+    look(veg.rocks, true)
+    const b = best as { it: Instance; d: number; rock: boolean } | null
+    if (!b) {
+      // a painted stone at the trail's edge
+      const sx = x - hz * 1.3
+      const sz = z + hx * 1.3
+      return { kind: 'stone' as const, x: sx, y: heightAt(terrain, sx, sz), z: sz, r: 0.32, h: 0.25, face: Math.atan2(-hx, -hz) }
+    }
+    const it = b.it
+    // face: from the object toward the trail point, turned toward the incoming walker
+    let fx = x - it.x - hx * 1.5
+    let fz = z - it.z - hz * 1.5
+    const fl = Math.hypot(fx, fz) || 1
+    fx /= fl
+    fz /= fl
+    if (b.rock) {
+      const half = rockHalf(it)
+      return { kind: 'rock' as const, x: it.x, y: it.y - ROCK_SINK * it.scale, z: it.z, r: rockRadius(it) * 0.95, h: Math.max(0.25, half * 0.5), face: Math.atan2(fx, fz) }
+    }
+    return { kind: 'tree' as const, x: it.x, y: it.y, z: it.z, r: 0.28 * it.scale + 0.02, h: 1.5, face: Math.atan2(fx, fz) }
+  })
+}
+
+/** ?debug=1: the three.js scene, camera and renderer on window.__bearingThree (inspection from the console / tests). */
+function DebugThree() {
+  const { scene, camera, gl } = useThree()
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('debug') !== '1') return
+    const w = window as unknown as { __bearingThree?: unknown }
+    w.__bearingThree = { scene, camera, gl }
+    return () => {
+      delete w.__bearingThree
+    }
+  }, [scene, camera, gl])
+  return null
+}
+
+/** Frame rate, frame time, draw calls and triangles, written into a DOM node twice a second (no re-render). */
+function PerfProbe({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
+  const acc = useRef({ frames: 0, since: 0, worst: 0, last: 0, draws: 0, tris: 0 })
+  useFrame(({ gl }) => {
+    // the renderer zeroes its counters at the start of each render (before this runs): count by hand instead,
+    // reading what the last frame drew (all passes, shadows included) and resetting here
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ri = (gl as any).info
+    if (ri) {
+      ri.autoReset = false
+      acc.current.draws = ri.render.drawCalls
+      acc.current.tris = ri.render.triangles
+      ri.reset()
+    }
+    const now = performance.now()
+    const a = acc.current
+    if (a.last) a.worst = Math.max(a.worst, now - a.last)
+    a.last = now
+    a.frames++
+    if (!a.since) a.since = now
+    if (now - a.since < 500) return
+    const el = target.current
+    if (el) {
+      const fps = (a.frames * 1000) / (now - a.since)
+      el.textContent = `${fps.toFixed(0)} fps · ${(1000 / fps).toFixed(1)} ms (worst ${a.worst.toFixed(0)}) · ${a.draws} draws · ${(a.tris / 1e6).toFixed(2)} M tris`
+      el.style.color = fps < 30 ? '#ff8a6a' : fps < 50 ? '#ffd27a' : '#b8f0b0'
+    }
+    a.frames = 0
+    a.since = now
+    a.worst = 0
   })
   return null
 }
@@ -95,13 +223,35 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const hud = useRef<PlayerHud>({ prompt: null, grip: null, gripBox: null, warmth: null, warmthBox: null })
   // one visit = from entering (or coming back from the map) to leaving. Energy, health and hour when it started:
   // cold water (runStore.coldLoss) and falls (runStore.injury) eat into them, applied when you leave.
-  const [visit, setVisit] = useState(() => ({ enteredAt: performance.now(), energy: run?.energy ?? 100, health: run?.health ?? 100, hour: run?.hour ?? 12, day: run?.day ?? 1 }))
-  const { enteredAt, energy: startEnergy, health: startHealth } = visit
+  const [visit, setVisit] = useState(() => ({ enteredAt: performance.now(), energy: run?.energy ?? 100, reserve: run?.reserve ?? 100, health: run?.health ?? 100, hour: run?.hour ?? 12, day: run?.day ?? 1 }))
+  const { enteredAt, energy: startEnergy, reserve: startReserve, health: startHealth } = visit
+  // hidden and frozen until the first frames are fully drawn (see WarmUp); then the visit starts for real
+  const [ready, setReady] = useState(false)
+  // the loading card lifts a moment after: the camera settles behind the player first
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (!ready) return
+    const id = window.setTimeout(() => setShown(true), 450)
+    return () => window.clearTimeout(id)
+  }, [ready])
+  const onReady = useCallback(() => {
+    const r = useJourney.getState().run
+    const st = runStore.getState()
+    st.coldLoss = 0
+    st.injury = 0
+    st.fatigue = 0
+    st.reserveLoss = 0
+    setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, reserve: r?.reserve ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
+    setReady(true)
+  }, [])
+  // the level's clock (fixed for the run): game seconds per real second
+  const scale = run?.scale ?? 1
+  const clock = useMemo(() => ({ start: run?.start ?? 10, scale, limitMin: run?.limitMin }), [run?.start, scale, run?.limitMin])
   const wasActive = useRef(active)
   useEffect(() => {
     if (active && !wasActive.current) {
       const r = useJourney.getState().run
-      setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
+      setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, reserve: r?.reserve ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
       setElapsed(0)
     }
     wasActive.current = active
@@ -111,6 +261,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     runStore.getState().coldLoss = 0
     runStore.getState().injury = 0
     runStore.getState().fatigue = 0
+    runStore.getState().reserveLoss = 0
     runStore.getState().sceneEnteredAt = enteredAt
     return () => {
       runStore.getState().sceneEnteredAt = 0
@@ -119,6 +270,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const [elapsed, setElapsed] = useState(0)
   const [atEdge, setAtEdge] = useState(false)
   const compass = useRef<HTMLDivElement>(null)
+  const perf = useRef<HTMLDivElement>(null)
   const bearing = useJourney((s) => s.bearing)
 
   const world = useMemo(() => {
@@ -137,6 +289,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     return {
       terrain,
       grid,
+      grMarks: valley.trail ? paintGrMarks(terrain, vegetation, trailMarks(valley.trail, valley.clues)) : [],
       traces: placeTraces(terrain, grid, valley.seed),
       vegetation,
       berries: placeBerries(terrain, valley.field, valley.seed),
@@ -148,7 +301,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       goal: valley.goal.kind === 'village' ? null : anchorIn(terrain, valley.goal.x, valley.goal.z, valley.goal.rotation),
       clues: valley.clues.flatMap((c) => {
         const at = anchorIn(terrain, c.x, c.z, Math.PI / 2 - (c.bearing * Math.PI) / 180, 5)
-        return at ? [{ kind: c.kind, at }] : []
+        return at ? [{ kind: c.kind, at, broken: !!c.broken }] : []
       }),
       spawn: [at.x, heightAt(terrain, at.x, at.z) + 1.2, at.z] as [number, number, number],
     }
@@ -201,7 +354,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const gx = valley.village.x - world.terrain.centerX
     const gz = valley.village.z - world.terrain.centerZ
     const reach = valley.goal.kind === 'village' ? 60 : 12
-    if (!active) return
+    if (!active || !ready) return
     let last = performance.now()
     const id = setInterval(() => {
       const now = performance.now()
@@ -212,24 +365,26 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       const r = runStore.getState()
       const p = r.playerPosition
       if (Math.hypot(p.x - gx, p.z - gz) < reach) return leaveScene(p.x, p.z, secs, false)
-      // survival, once a second (rates per game hour): the night is cold; an empty energy bar eats into health
-      const gameH = (dt * TIME_SCALE) / 3600
-      const h = (visit.hour + (secs * TIME_SCALE) / 3600) % 24
+      // survival, once a second (rates per real minute): the night is cold; an empty energy bar eats into health
+      const mins = dt / 60
+      const h = (visit.hour + (secs * scale) / 3600) % 24
       const dark = h >= NIGHTFALL || h < DAY_START
       r.night = dark ? 1 : 0
       const c = useJourney.getState().run?.camp
       const atCamp = c ? Math.hypot(c.x - p.x, c.z - p.z) < CAMP_NEAR : false
-      if (dark) r.coldLoss += NIGHT_COLD * gameH * (atCamp ? (c!.fire ? 0 : 0.5) : 1)
-      if (visit.energy - r.coldLoss - r.fatigue <= 0) r.injury += STARVING * gameH
+      if (dark) r.coldLoss += NIGHT_COLD_PER_MIN * mins * (atCamp ? (c!.fire ? 0 : 0.5) : 1)
+      // hunger wears the reserve; once it is empty (not just out of breath), health goes
+      r.reserveLoss += RESERVE_HUNGER_PER_MIN * mins
+      if (visit.reserve - r.reserveLoss - r.coldLoss <= 0) r.injury += STARVING_PER_MIN * mins
       // the end: collapse, or out of time
-      const used = (visit.day - 1) * 24 + visit.hour - 8 + (secs * TIME_SCALE) / 3600
-      if (visit.health - r.injury <= 0 || used >= LIMIT_HOURS) return leaveScene(p.x, p.z, secs, false)
+      const used = hoursUsed({ day: visit.day, hour: visit.hour, start: clock.start }) + (secs * scale) / 3600
+      if (visit.health - r.injury <= 0 || used >= limitHours(clock)) return leaveScene(p.x, p.z, secs, false)
       // the valley's edge: walls stop you, say why
       const edge = world.terrain.size / 2 - 60
       setAtEdge(Math.abs(p.x) > edge || Math.abs(p.z) > edge)
     }, 1000)
     return () => clearInterval(id)
-  }, [enteredAt, valley, world, leaveScene, active, visit])
+  }, [enteredAt, valley, world, leaveScene, active, visit, scale, clock, ready])
 
   // what you see: the map fills in as you go (every 0.5 s, not in the frame loop), clues are found on the spot
   const observe = useJourney((s) => s.observe)
@@ -247,7 +402,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const id = window.setInterval(() => {
       const p = runStore.getState().playerPosition
       const above = Math.max(0, p.y - 1 - heightAt(world.terrain, p.x, p.z))
-      const h = (visit.hour + ((performance.now() - visit.enteredAt) / 1000) * TIME_SCALE / 3600) % 24
+      const h = (visit.hour + ((performance.now() - visit.enteredAt) / 1000) * scale / 3600) % 24
       const lines = observe(p.x, p.z, 1.7 + above, h >= NIGHTFALL || h < DAY_START, h)
       // berries within reach are eaten on the way
       const eaten = useJourney.getState().run?.eaten ?? []
@@ -266,16 +421,16 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       }
     }, 500)
     return () => window.clearInterval(id)
-  }, [active, observe, eat, world, visit])
+  }, [active, observe, eat, world, visit, scale])
 
-  // the camp: C pitch / pack up, R rest an hour, L sleep until dawn (time skips; what the scene spent is settled first)
+  // the camp: C pitch / pack up, R rest a while (a few minutes pass; what the scene spent is settled first)
   const camp = run?.camp ?? null
   const setCamp = useJourney((s) => s.setCamp)
   const campRest = useJourney((s) => s.campRest)
   const [nearCamp, setNearCamp] = useState(false)
   const restartVisit = useCallback(() => {
     const r = useJourney.getState().run
-    setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
+    setVisit({ enteredAt: performance.now(), energy: r?.energy ?? 100, reserve: r?.reserve ?? 100, health: r?.health ?? 100, hour: r?.hour ?? 12, day: r?.day ?? 1 })
     setElapsed(0)
   }, [])
   useEffect(() => {
@@ -294,13 +449,12 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
-      if (k !== 'c' && k !== 'r' && k !== 'l') return
+      if (k !== 'c' && k !== 'r') return
       const p = runStore.getState().playerPosition
       const a = runStore.getState().audio
       const c = useJourney.getState().run?.camp
       const near = !!c && Math.hypot(c.x - p.x, c.z - p.z) < CAMP_NEAR
       const secs = (performance.now() - enteredAt) / 1000
-      const h = (visit.hour + (secs * TIME_SCALE) / 3600) % 24
       if (k === 'c') {
         if (c) {
           setCamp(null)
@@ -317,13 +471,12 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         return
       }
       if (!near) return
-      if (k === 'l' && !(h >= 19 || h < DAY_START)) return setToast('Too early to sleep: wait for the evening (19:00).')
-      campRest(p.x, p.z, secs, k === 'l')
+      campRest(p.x, p.z, secs)
       restartVisit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, enteredAt, visit, world, valley, setCamp, campRest, restartVisit])
+  }, [active, enteredAt, world, valley, setCamp, campRest, restartVisit])
 
   // M = back to the map (letter by key, not code, so AZERTY works). E (climb / look around) lives in Player.
   useEffect(() => {
@@ -424,12 +577,14 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   // continuous game hour for the light (read every frame, no re-render)
   const startHour = visit.hour
   const getHour = useCallback(
-    () => (startHour + ((performance.now() - enteredAt) / 1000) * SCENE_TIME_SCALE / 3600) % 24,
-    [startHour, enteredAt],
+    () => (startHour + ((performance.now() - enteredAt) / 1000) * scale / 3600) % 24,
+    [startHour, enteredAt, scale],
   )
-  const hour = startHour + (elapsed * SCENE_TIME_SCALE) / 3600
+  const hour = startHour + (elapsed * scale) / 3600
+  const left = minutesLeft({ day: visit.day, hour: visit.hour, ...clock }, (elapsed * scale) / 3600)
   const live = runStore.getState()
-  const liveEnergy = startEnergy - live.coldLoss - live.fatigue
+  const liveReserve = Math.min(100, startReserve - live.reserveLoss - live.coldLoss)
+  const liveEnergy = Math.min(liveReserve, startEnergy - live.coldLoss - live.fatigue)
   const liveHealth = startHealth - live.injury
   const t = world.terrain
 
@@ -444,13 +599,15 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         frameloop={active ? 'always' : 'never'}
       >
         <Heading target={compass} />
+        <PerfProbe target={perf} />
+        <DebugThree />
         <color attach="background" args={[HAZE_COOL]} />
         <DaylightFog mistHeight={t.minHeight + (t.maxHeight - t.minHeight) * 0.15} />
         <Daylight getHour={getHour} />
         <Suspense fallback={null}>
-          <Physics timeStep={1 / 60} paused={!active}>
+          <Physics timeStep={1 / 60} paused={!active || !ready}>
             <Terrain terrain={t} grid={world.grid} />
-            <Vegetation data={world.vegetation} />
+            <Vegetation data={world.vegetation} near={near} />
             <Vegetation data={ground} />
             <Decor data={decor} />
             <Village houses={world.houses} />
@@ -462,8 +619,9 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
               <SummitTree key={i} x={p.x} y={p.y} z={p.z} />
             ))}
             {camp && <CampProp at={{ x: camp.x - world.terrain.centerX, y: heightAt(world.terrain, camp.x - world.terrain.centerX, camp.z - world.terrain.centerZ), z: camp.z - world.terrain.centerZ, rotation: 0 }} fire={camp.fire} />}
+            <GrMarks spots={world.grMarks} />
             {world.clues.map((c, i) => (
-              <ClueProp key={i} kind={c.kind} at={c.at} />
+              <ClueProp key={i} kind={c.kind} at={c.at} broken={c.broken} />
             ))}
             <Water field={valley.field} tile={t} />
             <SoundScape field={valley.field} tile={t} active={active} getHour={getHour} />
@@ -477,19 +635,29 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
               groundAt={groundAt}
               streamAt={streamAt}
               energy={startEnergy}
+              reserve={startReserve}
               health={startHealth}
               hazards={hazards}
               hud={hud}
               onLookAround={onLookAround}
+              frozen={!ready}
             />
+            {!ready && <WarmUp onReady={onReady} />}
           </Physics>
         </Suspense>
         <PostFX />
       </Canvas>
+      {!shown && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#2a2219]">
+          <p className="rounded-md border border-amber-200/40 bg-[#3b2a1a]/90 px-5 py-3 font-serif text-base text-amber-50 shadow-lg">Walking into the valley…</p>
+        </div>
+      )}
       <Compass strip={compass} bearing={bearing} />
+      {/* performance, for playtests */}
+      <div ref={perf} className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs" />
       {nearCamp && camp && (
         <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded bg-black/55 px-3 py-1.5 text-center font-mono text-xs text-white">
-          ⛺ Camp{camp.fire ? ' · 🔥' : ''} · <b>R</b> rest 1 h · <b>L</b> sleep until dawn (from 19:00) · <b>C</b> pack up
+          ⛺ Camp{camp.fire ? ' · 🔥' : ''} · <b>R</b> rest 1 h · <b>C</b> pack up
         </div>
       )}
       {toast && (
@@ -505,9 +673,13 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       <div className="pointer-events-none absolute right-3 top-3 rounded bg-black/50 px-3 py-2 text-right font-mono text-sm text-white">
         {run && (
           <div>
-            Day {Math.min(DAYS_ALLOWED + 1, visit.day + Math.floor(hour / 24))}/{DAYS_ALLOWED} · {formatHour(hour % 24)} {hour % 24 >= NIGHTFALL || hour % 24 < DAY_START ? '☾' : '☀'} · {Math.max(0, Math.round(LIMIT_HOURS - ((visit.day - 1) * 24 + hour - 8)))} h left
+            {formatHour(hour % 24)} {hour % 24 >= NIGHTFALL || hour % 24 < DAY_START ? '☾' : '☀'}
+            {left !== null && <span className={left < 5 ? 'text-amber-300' : ''}> · {Math.ceil(left)} min left</span>}
             <br />
-            <span className={liveEnergy < 20 ? 'text-amber-300' : ''}>energy {Math.min(100, Math.max(0, Math.round(liveEnergy)))}</span> ·{' '}
+            <span className={liveEnergy < 20 ? 'text-amber-300' : ''} title="energy / what it can come back to without rest">
+              energy {Math.max(0, Math.round(liveEnergy))}
+              <span className="text-white/60">/{Math.max(0, Math.round(liveReserve))}</span>
+            </span> ·{' '}
             <span className={liveHealth < HURT ? 'text-red-400' : ''}>health {Math.max(0, Math.round(liveHealth))}</span>
             {forceWebGL && <span className="ml-2 text-amber-300">(WebGL)</span>}
           </div>

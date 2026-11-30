@@ -5,7 +5,7 @@ import { useRapier } from '@react-three/rapier'
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Instance, Vegetation as VegetationData } from '@/game/core/placement'
-import { bushMaterial, plantMaterial, windMaterial } from '@/game/render/tsl/wind'
+import { plantMaterial, shrubMaterial, windMaterial } from '@/game/render/tsl/wind'
 import { makeSpecies } from './species'
 import { texturedLambert } from '@/game/render/tsl/surface'
 
@@ -121,16 +121,38 @@ interface LayerProps {
   squash?: (it: Instance) => number
   sink?: number
   shadow?: boolean
+  /** per-instance roots for shrubMaterial (plants the player pushes aside) */
+  origins?: boolean
 }
 
-function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow }: Omit<LayerProps, 'far'>) {
+function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow, origins }: Omit<LayerProps, 'far'>) {
   const ref = useRef<THREE.InstancedMesh>(null)
-  useLayoutEffect(() => fill(ref.current, items, colorOf, squash, sink), [items, colorOf, squash, sink, geo])
-  return <instancedMesh ref={ref} args={[geo, mat, items.length]} castShadow={shadow} receiveShadow />
+  const g = useOrigins(geo, items, sink ?? 0, !!origins)
+  useLayoutEffect(() => fill(ref.current, items, colorOf, squash, sink), [items, colorOf, squash, sink, g])
+  return <instancedMesh ref={ref} args={[g, mat, items.length]} castShadow={shadow} receiveShadow />
+}
+
+/**
+ * The geometry with a per-instance `origin` (root x, y, z, scale) for shrubMaterial. Shares the source's
+ * attributes. Never disposed by hand: an effect cleanup that stripped it ran under React StrictMode while the
+ * mesh still used it (WebGPU: "vertex attribute slot … not present"); the small origin buffer goes with the GC.
+ */
+export function useOrigins(geo: THREE.BufferGeometry, items: Instance[], sink: number, on = true) {
+  const g = useMemo(() => {
+    if (!on) return geo
+    const w = new THREE.BufferGeometry()
+    for (const [name, a] of Object.entries(geo.attributes)) w.setAttribute(name, a)
+    w.setIndex(geo.index)
+    const o = new Float32Array(items.length * 4)
+    items.forEach((it, i) => o.set([it.x, it.y - sink * it.scale, it.z, it.scale], i * 4))
+    w.setAttribute('origin', new THREE.InstancedBufferAttribute(o, 4))
+    return w
+  }, [geo, items, sink, on])
+  return g
 }
 
 /** One vegetation layer split into chunks with distance tiers. */
-function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true }: LayerProps) {
+function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true, origins }: LayerProps) {
   const chunks = useMemo(() => {
     const m = new Map<string, { cx: number; cz: number; items: Instance[] }>()
     for (const it of items) {
@@ -150,7 +172,7 @@ function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true 
         const t = tiers[i] ?? 2
         if (t === 2 || (t === 1 && !far)) return null
         const g = t === 0 ? geo : far!
-        return <ChunkMesh key={`${c.cx}:${c.cz}:${t}`} items={c.items} geo={g} mat={mat} colorOf={colorOf} squash={squash} sink={sink} shadow={shadow && t === 0} />
+        return <ChunkMesh key={`${c.cx}:${c.cz}:${t}`} items={c.items} geo={g} mat={mat} colorOf={colorOf} squash={squash} sink={sink} shadow={shadow && t === 0} origins={origins} />
       })}
     </>
   )
@@ -199,9 +221,20 @@ export const CON_DWARF = 5
 export const ROCK_SINK = 0.25
 export const TREE_SINK = 0.2
 
-/** Fixed colliders: trunks (conifers a bit wider: low branches) and rocks. Created imperatively (2 500 colliders). */
-function VegetationColliders({ data }: { data: VegetationData }) {
+/** Fixed colliders: trunks (conifers a bit wider: low branches) and rocks within COLLIDER_RADIUS of the player. Created imperatively. */
+/** metres around the player that get trunk and rock colliders (rebuilt as `near` moves, every ~60 m) */
+const COLLIDER_RADIUS = 220
+
+function VegetationColliders({ data, near }: { data: VegetationData; near?: { x: number; z: number } }) {
   const { world, rapier } = useRapier()
+  // only what you can bump into soon: the whole valley was ~55k colliders built at load and kept in the physics
+  // broad phase (what you see far away is unchanged, it is drawn separately)
+  const local = useMemo(() => {
+    if (!near) return data
+    const R2 = COLLIDER_RADIUS * COLLIDER_RADIUS
+    const keep = (l: Instance[]) => l.filter((it) => (it.x - near.x) ** 2 + (it.z - near.z) ** 2 < R2)
+    return { ...data, conifers: keep(data.conifers), broadleaves: keep(data.broadleaves), rocks: keep(data.rocks) }
+  }, [data, near])
   // Layout effect on purpose: its cleanup runs before <Physics>' passive cleanup frees the world
   // (StrictMode double-mount in dev, and leaving the scene). With useEffect the cleanup reached a
   // freed/recreated world, Rapier panicked, and every later call failed with
@@ -215,13 +248,13 @@ function VegetationColliders({ data }: { data: VegetationData }) {
         body,
       )
     }
-    for (const it of data.conifers) {
+    for (const it of local.conifers) {
       if (it.sp === CON_DWARF) trunk(it, 1.1, 2) // a low, wide mountain pine: walk around it
       else if (it.sp === CON_DEAD) trunk(it, 0.35, 7)
       else trunk(it, 0.7, 4)
     }
-    for (const it of data.broadleaves) trunk(it, 0.35, 3)
-    for (const it of data.rocks) {
+    for (const it of local.broadleaves) trunk(it, 0.35, 3)
+    for (const it of local.rocks) {
       if (it.sp === ROCK_STONE) continue // stones: you walk over them
       const half = rockHalf(it)
       world.createCollider(
@@ -229,9 +262,9 @@ function VegetationColliders({ data }: { data: VegetationData }) {
         body,
       )
     }
-    // scrub has no collider: you push through it, slowly (see Player), and it bends away (bushMaterial)
+    // scrub has no collider: you push through it, slowly (see Player), and it tilts away (shrubMaterial)
     return () => world.removeRigidBody(body)
-  }, [world, rapier, data])
+  }, [world, rapier, local])
   return null
 }
 
@@ -253,7 +286,7 @@ function useDisposeOnUnmount(...groups: Record<string, { dispose(): void }>[]) {
   useEffect(() => () => groups.forEach((g) => Object.values(g).forEach((r) => r.dispose())), groups)
 }
 
-export default function Vegetation({ data }: { data: VegetationData }) {
+export default function Vegetation({ data, near }: { data: VegetationData; near?: { x: number; z: number } }) {
   const geos = useMemo(makeGeometries, [])
   const species = useMemo(makeSpecies, [])
   useEffect(
@@ -279,15 +312,15 @@ export default function Vegetation({ data }: { data: VegetationData }) {
       grass: plantMaterial(0.18, 0.6),
       flower: plantMaterial(0.12, 0.45),
       rock: texturedLambert(1.8, 2), // grainy stone
-      bush: bushMaterial(),
-      shrubs: plantMaterial(0.12, 2, 1.6),
+      bush: shrubMaterial(0.1, 2, 1.1, 0.42),
+      shrubs: shrubMaterial(0.12, 2, 1.2, 0.3),
     }),
     [],
   )
   useDisposeOnUnmount(geos, mats)
   return (
     <>
-      <VegetationColliders data={data} />
+      <VegetationColliders data={data} near={near} />
       {bySp.conifers.map((items, k) => (
         <Layer key={`c${k}`} items={items} geo={species.conifers[k].near} far={species.conifers[k].far} mat={mats.conifer} colorOf={leafColor} sink={TREE_SINK} />
       ))}
@@ -295,7 +328,7 @@ export default function Vegetation({ data }: { data: VegetationData }) {
         <Layer key={`b${k}`} items={items} geo={species.broadleaves[k].near} far={species.broadleaves[k].far} mat={mats.broadleaf} colorOf={leafColor} sink={TREE_SINK} />
       ))}
       {bySp.shrubs.map((items, k) => (
-        <Layer key={`s${k}`} items={items} geo={species.shrubs[k].near} far={species.shrubs[k].far} mat={mats.shrubs} colorOf={leafColor} />
+        <Layer key={`s${k}`} items={items} geo={species.shrubs[k].near} far={species.shrubs[k].far} mat={mats.shrubs} colorOf={leafColor} origins />
       ))}
       <Layer items={data.grass} geo={geos.grass} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />
       {data.reeds && <Layer items={data.reeds} geo={geos.reed} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />}
@@ -303,7 +336,7 @@ export default function Vegetation({ data }: { data: VegetationData }) {
       {bySp.rocks.map((items, k) => (
         <Layer key={`r${k}`} items={items} geo={species.rocks[k].near} far={species.rocks[k].far} mat={mats.rock} colorOf={rockColor} squash={k === 0 ? rockSquash : undefined} sink={ROCK_SINK} shadow={k !== 2} />
       ))}
-      <Layer items={data.bushes} geo={geos.bush} far={geos.bushFar} mat={mats.bush} colorOf={bushColor} sink={0.15} />
+      <Layer items={data.bushes} geo={geos.bush} far={geos.bushFar} mat={mats.bush} colorOf={bushColor} sink={0.15} origins />
     </>
   )
 }

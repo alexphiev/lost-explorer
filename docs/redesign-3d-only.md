@@ -9,6 +9,14 @@ Status: agreed with the user on 2026-11-27. This doc wins over `concept.md` §3 
   - The map becomes a tool you open to orient yourself. It only shows what you have really seen.
   - The fantasy is "lost in nature, find your way back to people".
 
+> **Update (Nov 2026): real time.** The 1 min = 2.4 h clock is gone. Time runs in real time by default and each
+> level picks its own hour (`LevelSpec.time`: start hour, optional speed-up, real-minute limit, end line).
+> Level 1 morning (no limit), 2 golden hour → dusk ×4 (fireflies), 3 high noon, 4 late afternoon,
+> 5 blue hour → night (lantern), 6 before dawn ×4 (embers, then smoke). Survival rates are per real minute
+> (`travel.ts`: effort, night cold, starving); the camp is a short rest, no more sleeping to dawn.
+> Shadows are softer (intensity 0.62) and the shadow camera snaps to texels. Rules below about days, 72 h and
+> sleep are superseded.
+
 ## 2. Rules (player-facing)
 
 | Topic | Rule |

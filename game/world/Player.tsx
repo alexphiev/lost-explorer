@@ -11,7 +11,7 @@ import { runStore } from '@/game/state/run'
 import { brushPlayer, brushSpeed } from '@/game/render/tsl/wind'
 import { bodyDropFor, footAlongCycle, HIP_Y, solveLeg, solveLimb, createLimbAngles, slopeSpeedFactor, strideLength, THIGH, type FootTarget, type LegAngles } from './gait'
 import { climbPose, createPose, fallPose, mantlePose, scrambleArms, swimPose } from './poses'
-import { HURT, TIME_SCALE } from '@/game/core/travel'
+import { HURT, RESERVE_WEAR, STAMINA, STAMINA_REGEN_DELAY } from '@/game/core/travel'
 
 export type Controls = 'forward' | 'backward' | 'leftward' | 'rightward' | 'jump' | 'run'
 
@@ -65,6 +65,8 @@ const FOREARM = 0.31
 const HAND_R = 0.05
 // climbing holds: limbs move in diagonal pairs (0 = left hand + right foot, 1 = right hand + left foot)
 const HOLD_STEP = 0.45 // a planted limb this far from its ideal hold (body moved on) lets its pair reach again
+const HEAD_YAW_MAX = 1.22 // ±70°: how far the head turns toward where the camera looks
+const HEAD_TURN_BACK = 2.2 // looking further back than ~125°: the head turns back to the front
 const HOLD_LEAD = 0.25 // new holds land this far ahead in the direction of travel
 const BODY_OFF_WALL = 0.4 // body origin (hips) distance from the surface while climbing
 const MANTLE_HANDS_END = 0.65 // mantle progress until which the hands stay on the edge
@@ -228,9 +230,11 @@ export default function Player({
   groundAt,
   streamAt,
   energy,
+  reserve,
   health,
   hud,
   onLookAround,
+  frozen,
 }: {
   spawn: [number, number, number]
   terrain: Terrain
@@ -247,9 +251,13 @@ export default function Player({
   streamAt: (x: number, z: number, out: WaterSample) => boolean
   /** energy when the scene started (cold water drains it, see runStore.coldLoss) */
   energy: number
+  /** reserve (stamina ceiling) when the scene started */
+  reserve: number
   /** health when the scene started (falls hurt, see runStore.injury) */
   health: number
   hud: React.RefObject<PlayerHud>
+  /** loading: hold still, nothing counts yet (the spawn grace starts when this turns false) */
+  frozen?: boolean
   onLookAround: () => void
 }) {
   const ecctrl = useRef<EcctrlHandle>(null)
@@ -324,7 +332,8 @@ export default function Player({
     // falls
     fallT: 0,
     fallDur: 1.6,
-    fallKind: 0, // 0 trip forward, 1 crumple (hard landing)
+    regenWait: 0, // s before energy comes back after an effort
+    fallKind: 0, // 0 trip forward, 1 crumple (hard landing), 2 tumble (rolls down a steep slope)
     fallVx: 0,
     fallVz: 0,
     fallGround: -Infinity, // standing on a rock / log when it happened
@@ -380,6 +389,11 @@ export default function Player({
     const e = ecctrl.current
     const rb = e?.body
     if (!e || !rb || !root.current) return
+    if (frozen) {
+      bornAt.current = performance.now()
+      framesSince.current = 0
+      return
+    }
     framesSince.current++
     const dt = Math.min(rawDt, 0.05)
     const g = s.current
@@ -420,10 +434,23 @@ export default function Player({
     const flowZ = inStream ? flow.flowZ : 0
     const flowSpeed = Math.hypot(flowX, flowZ)
     const run = runStore.getState()
-    // effort spends energy (per game hour; the clock runs TIME_SCALE× faster than real time)
+    // stamina (per real minute): running, climbing, swimming and going uphill drain it; walking and standing
+    // still bring it back, up to the reserve (which only rest and food restore)
     const was = run.audio // last frame's mode and pace
-    const work = was.mode === 1 ? 14 : was.mode === 2 ? 10 : was.speed > 4.5 ? 10 : was.speed > 0.5 ? 4 : 1.5
-    run.fatigue += (rawDt * TIME_SCALE * work) / 3600
+    const rate =
+      was.mode === 1 ? STAMINA.climb
+      : was.mode === 2 ? STAMINA.swim
+      : was.mode === 3 ? 0
+      : (was.speed > 4.5 ? STAMINA.run : was.speed > 0.5 ? STAMINA.walk : STAMINA.idle) + STAMINA.uphill * Math.max(0, g.vy)
+    const spend = (rawDt * rate) / 60
+    if (spend > 0) {
+      run.fatigue += spend
+      run.reserveLoss += spend * RESERVE_WEAR
+      g.regenWait = STAMINA_REGEN_DELAY
+    } else if ((g.regenWait -= rawDt) <= 0) {
+      // recover, never above the reserve: energy − coldLoss − fatigue ≤ reserve − reserveLoss − coldLoss
+      run.fatigue = Math.max(energy - reserve + run.reserveLoss, run.fatigue + spend)
+    }
     const strength = Math.max(0, energy - run.coldLoss - run.fatigue) // what effort and the cold have left you
     let chilling = false
     let prompt = ''
@@ -534,7 +561,7 @@ export default function Player({
         toCustom('swim')
         g.swimVx = e.currLinVel.x * 0.5
         g.swimVz = e.currLinVel.z * 0.5
-      } else if (anyMove && input.forward && (grounded || sliding0 || feet - hC < 0.5)) {
+      } else if (anyMove && (grounded || sliding0 || feet - hC < 0.5)) {
         // → climb a rock in front of you
         const rock = nearest(0, 0.3, fwd.x, fwd.z, true)
         if (rock >= 0 && climbableAt(rock).top > feet + 0.7) {
@@ -545,9 +572,14 @@ export default function Player({
           g.angle = Math.atan2(P.z - c.z, P.x - c.x)
           g.climbY = P.y
         } else {
-          // → climb a slope steeper than ~40° ahead
+          // → climb a slope steeper than ~40° ahead. Also when you walk into it at an angle: along your facing the
+          // rise looked gentle enough, but the ground itself was too steep to stand on and you slid oddly across it
           const ahead = (heightAt(terrain, P.x + fwd.x * 1.5, P.z + fwd.z * 1.5) - hC) / 1.5
-          if (ahead > CLIMB_MIN_SLOPE) {
+          const gx = (heightAt(terrain, P.x + 0.75, P.z) - heightAt(terrain, P.x - 0.75, P.z)) / 1.5
+          const gz = (heightAt(terrain, P.x, P.z + 0.75) - heightAt(terrain, P.x, P.z - 0.75)) / 1.5
+          const steep = Math.hypot(gx, gz)
+          const intoIt = steep > 1e-3 ? (fwd.x * gx + fwd.z * gz) / steep : 0 // 1 = straight up the slope
+          if ((input.forward && ahead > CLIMB_MIN_SLOPE) || (steep > CLIMB_MIN_SLOPE && intoIt > 0.3)) {
             toCustom('climb')
             g.climb = 'terrain'
           }
@@ -632,7 +664,8 @@ export default function Player({
         else g.steepTime = Math.max(0, g.steepTime - dt * 2)
         const dark = 1 + 2 * run.night // you see the ground less well at night
         if (steepRun && g.steepTime > 0.35 && Math.random() < dt * 3 * dark) {
-          startFall(0, 4 + Math.random() * 4, fwd.x * speedNow * 0.5, fwd.z * speedNow * 0.5, 'Too steep to run: your legs run away from you and you tumble')
+          // you keep going down the hill: rolling ~3–5 m before you sprawl
+          startFall(2, 4 + Math.random() * 4, fwd.x * speedNow * 0.95, fwd.z * speedNow * 0.95, 'Too steep to run: your legs run away from you and you tumble down the slope')
         } else if (running && water - feet > 0.05 && water - feet < 0.9 && Math.random() < dt * WET_SLIP_RATE * dark) {
           startFall(0, 3 + Math.random() * 3, fwd.x * speedNow * 0.3, fwd.z * speedNow * 0.3, 'You slip on a wet stone')
         }
@@ -655,7 +688,7 @@ export default function Player({
       // grace: the first seconds AND the first frames (a slow machine can spend seconds on its first frames)
       const settling = performance.now() - bornAt.current < SPAWN_GRACE_MS || framesSince.current < 180
       const d = settling || noHurt ? 0 : Math.min(cur, Math.round(damage))
-      g.fallDur = kind === 0 ? 1.5 + d * 0.03 : 1.4 + Math.min(1.6, d * 0.025)
+      g.fallDur = kind === 0 ? 1.5 + d * 0.03 : kind === 2 ? 2.8 + d * 0.03 : 1.4 + Math.min(1.6, d * 0.025)
       run.injury += d
       g.fallMsg = d > 0 ? `${msg}  ·  −${d} health` : msg
       if (debugLog) console.info(`[fall] ${msg} −${d}`)
@@ -677,7 +710,9 @@ export default function Player({
         cU.set(ux * Math.cos(theta), Math.sin(theta), uz * Math.cos(theta))
         cL.set(uz, 0, -ux)
         g.climbPitch = 0.9 * (Math.PI / 2 - theta) // lie along the slope
-        const speed = (1.0 - 0.45 * climbSteep) * speedMul
+        // brisk on easy slabs, slowing down progressively, crawling only near vertical: 45° 1.7, 60° 1.35, 70° 0.9, ≥75° 0.6 m/s
+        const hard = clamp((theta - 0.7) / 0.6, 0, 1)
+        const speed = (1.7 - 1.1 * hard * hard) * speedMul
         // up the slope along the surface, sideways along the contour (left = up × facing)
         const cosT = Math.cos(theta)
         const sinT = Math.sin(theta)
@@ -718,7 +753,7 @@ export default function Player({
         cU.set(0, 1, 0)
         cL.set(-cN.z, 0, cN.x)
         g.climbPitch = 0
-        const speed = (c.tree ? 0.85 : 0.65) * speedMul
+        const speed = (c.tree ? 1.1 : 0.9) * speedMul
         g.angle += (leftRight * speed * dt) / c.r
         g.climbY += upDown * speed * dt
         const feetNow = g.climbY - ROOT_TO_FEET
@@ -792,8 +827,10 @@ export default function Player({
     if (g.mode === 'fallen') {
       g.fallT = Math.min(1, g.fallT + dt / g.fallDur)
       // skid to a stop along the ground (or bounce back off a trunk)
-      g.fallVx = damp(g.fallVx, 0, 3, dt)
-      g.fallVz = damp(g.fallVz, 0, 3, dt)
+      // a tumble keeps rolling down until you sprawl, then stops short
+      const brake = g.fallKind === 2 ? (g.fallT < 0.6 ? 0.9 : 6) : 3
+      g.fallVx = damp(g.fallVx, 0, brake, dt)
+      g.fallVz = damp(g.fallVz, 0, brake, dt)
       // the rock / log you fell on only holds you while you're still on it
       if (g.fallGround > -Infinity && Math.hypot(P.x - g.fallX, P.z - g.fallZ) > 0.6) g.fallGround = -Infinity
       const gy = Math.max(hC, g.fallGround) + ROOT_TO_FEET
@@ -894,6 +931,10 @@ export default function Player({
       }
       const pitch = (heightAt(terrain, P.x + fwd.x * 0.6, P.z + fwd.z * 0.6) - heightAt(terrain, P.x - fwd.x * 0.6, P.z - fwd.z * 0.6)) / 1.2
       const steepness = clamp((Math.abs(pitch) - 0.35) / 0.35, 0, 1)
+      // 25–30° is still walked upright (leaning in); hands come down from ~35°, fully on all fours by ~42°,
+      // where climbing proper takes over
+      const scramble = clamp((pitch - 0.7) / 0.2, 0, 1)
+      if (scramble > 0.6 && hv > 0.3 && !prompt) prompt = 'Scrambling up on all fours'
       // wading: water between the feet and the chest
       const wade = water > -Infinity ? clamp((water - feet) / 1.2, 0, 1) : 0
 
@@ -906,7 +947,10 @@ export default function Player({
       // thorny scrub: you can push through it, at a crawl
       const inScrub = scrubAt(P.x, P.z)
       if (inScrub && !prompt) prompt = 'Pushing through thorny scrub'
-      g.slopeF = damp(g.slopeF, slopeSpeedFactor(grade) * (1 - 0.5 * wade) * hurtF * (inScrub ? SCRUB_SPEED : 1), 4, dt)
+      // eased so bumps don't jerk, but slowing down is near instant: turning from a run downhill to uphill kept the
+      // downhill boost a moment and pushed the player up the slope
+      const slopeTarget = slopeSpeedFactor(grade) * (1 - 0.5 * wade) * hurtF * (inScrub ? SCRUB_SPEED : 1) * (1 - 0.2 * scramble)
+      g.slopeF = damp(g.slopeF, slopeTarget, slopeTarget < g.slopeF ? 25 : 4, dt)
       if (wade > 0.15) {
         // cold feet, and the current pushes the deeper you stand in it
         run.coldLoss += rawDt * COLD_WADE * wade
@@ -921,7 +965,8 @@ export default function Player({
       }
       if (grounded && hv > 0.2 && Math.abs(g.slopeF - 1) > 0.02) {
         const k = ACC_DELTA * e!.slideFriction
-        const b = clamp(k * (1 / g.slopeF - 1), -0.08, 0.5) * rb!.mass()
+        // a push (b < 0) only while really going downhill
+        const b = clamp(k * (1 / g.slopeF - 1), grade < -0.03 ? -0.08 : 0, 0.5) * rb!.mass()
         vec.x = -vel.x * b
         vec.y = 0
         vec.z = -vel.z * b
@@ -1034,13 +1079,13 @@ export default function Player({
       // body: lean into speed and slope, roll into turns, hip twist; scramble with hands on steep slopes
       const speedLean = 0.035 * speed + (RUN_LEAN - 0.035 * speed) * runBlend
       pose.lean = sliding ? -0.25 : airborne ? 0.1 : speedLean + 0.5 * clamp(grade, -0.4, 0.6)
-      if (!airborne && !sliding) scrambleArms(g.phase, clamp((pitch - 0.45) / 0.35, 0, 1), pose)
+      if (!airborne && !sliding) scrambleArms(g.phase, scramble, pose)
       g.roll = damp(g.roll, clamp(-e!.currAngVel.y * speed * 0.05, -0.25, 0.25), 6, dt)
       pose.bodyRoll = g.roll + (g.amp < 0.2 ? Math.sin(time * 0.8) * 0.015 : 0)
       pose.bodyYaw = Math.sin(g.phase * Math.PI * 2) * 0.1 * g.amp
       pose.bodyPitch = 0
       pose.torsoYaw = -Math.sin(g.phase * Math.PI * 2) * 0.16 * g.amp
-      pose.bodyY = g.bodyY
+      pose.bodyY = g.bodyY - (airborne || sliding ? 0 : 0.18 * scramble) // crouched low over the slope
       g.grip = Math.min(1, g.grip + dt * 0.3)
     }
 
@@ -1065,7 +1110,10 @@ export default function Player({
     }
     if (body.current) {
       body.current.position.set(g.bodyX, g.bodyY, g.bodyZ)
-      body.current.rotation.x = damp(body.current.rotation.x, pose.bodyPitch, 6, dt)
+      // a roll is set as is (easing would lag a full turn behind); otherwise ease, taking the short way round
+      // (a roll ends at 4π: back to 0 without spinning backwards)
+      if (g.mode === 'fallen' && g.fallKind === 2) body.current.rotation.x = pose.bodyPitch
+      else body.current.rotation.x = damp(pose.bodyPitch + wrapAngle(body.current.rotation.x - pose.bodyPitch), pose.bodyPitch, 6, dt)
       body.current.rotation.z = damp(body.current.rotation.z, pose.bodyRoll, 8, dt)
       body.current.rotation.y = damp(body.current.rotation.y, pose.bodyYaw, 8, dt)
     }
@@ -1074,10 +1122,23 @@ export default function Player({
       torso.current.rotation.x = g.lean
       torso.current.rotation.y = damp(torso.current.rotation.y, pose.torsoYaw, 8, dt)
     }
-    // climbing: tip the head back to look up where you're going, not face-first into the wall
+    // climbing: tip the head back to look up where you're going, not face-first into the wall.
+    // On foot or swimming the head follows the camera: turns up to ±70°, looks up 25° / down 35°; when you look
+    // back at the explorer's face, it turns back to the front (nobody turns their head 180°)
     if (head.current) {
+      let yaw = 0
+      let pitchH = 0
+      if (g.mode === 'ground' || g.mode === 'swim') {
+        const f = e!.bodyZAxis
+        const rel = wrapAngle(Math.atan2(run.view.x, run.view.z) - Math.atan2(f.x, f.z))
+        if (Math.abs(rel) < HEAD_TURN_BACK) yaw = clamp(rel, -HEAD_YAW_MAX, HEAD_YAW_MAX) - pose.torsoYaw
+        const cp = st.camera.position
+        const camPitch = Math.atan2(cp.y - (P.y + 0.6), Math.hypot(cp.x - P.x, cp.z - P.z)) // > 0: camera above
+        pitchH = clamp((camPitch - 0.25) * 0.8, -0.45, 0.6) - g.lean * 0.6
+      }
       const lookUp = g.mode === 'climb' ? 0.35 + 0.25 * climbSteep : g.mode === 'mantle' ? 0.2 : 0
-      head.current.rotation.x = damp(head.current.rotation.x, -lookUp, 5, dt)
+      head.current.rotation.x = damp(head.current.rotation.x, pitchH - lookUp, 5, dt)
+      head.current.rotation.y = damp(head.current.rotation.y, yaw, 5, dt)
     }
     // hands and feet on holds: climbing (all four), mantling (hands push on the edge for the first part)
     let kArm = g.mode === 'ground' ? 20 : kJoints
@@ -1239,7 +1300,8 @@ export default function Player({
       const chest = 1 + Math.sin(g.breath) * (0.008 + 0.025 * g.exertion)
       torso.current.scale.set(chest, 1 + (chest - 1) * 0.5, chest)
     }
-    if (scarfTail.current) scarfTail.current.rotation.x = clamp(g.amp, 0, 1) * 0.7 + Math.sin(time * 6 + g.phase * 6) * 0.12 * (0.3 + g.amp)
+    // flutters back, never forward into the pack
+    if (scarfTail.current) scarfTail.current.rotation.x = Math.max(0.08, clamp(g.amp, 0, 1) * 0.7 + Math.sin(time * 6 + g.phase * 6) * 0.12 * (0.3 + g.amp))
 
     // ================= HUD (direct DOM, only when it changes) =================
     const h = hud.current
@@ -1274,6 +1336,16 @@ export default function Player({
     const tx = P.x
     const ty = P.y + 0.6
     const tz = P.z
+    {
+      // where the player is looking (horizontal), for clue discovery
+      const vx = tx - c.position.x
+      const vz = tz - c.position.z
+      const vl = Math.hypot(vx, vz)
+      if (vl > 1e-3) {
+        run.view.x = vx / vl
+        run.view.z = vz / vl
+      }
+    }
     const dx = c.position.x - tx
     const dy = c.position.y - ty
     const dz = c.position.z - tz
@@ -1372,7 +1444,11 @@ export default function Player({
               <Part pos={[0, 0.58, 0]} color={SCARF} rot={[Math.PI / 2, 0, 0]}>
                 <torusGeometry args={[0.15, 0.05, 4, 8]} />
               </Part>
-              <group ref={scarfTail} position={[0, 0.56, -0.17]}>
+              {/* the scarf's end goes over the bedroll and hangs behind the pack (it swung through the pack) */}
+              <Part pos={[0, 0.605, -0.265]} color={SCARF}>
+                <boxGeometry args={[0.09, 0.03, 0.2]} />
+              </Part>
+              <group ref={scarfTail} position={[0, 0.6, -0.365]}>
                 <Part pos={[0, -0.14, 0]} color={SCARF}>
                   <boxGeometry args={[0.09, 0.3, 0.03]} />
                 </Part>

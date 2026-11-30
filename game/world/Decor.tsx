@@ -4,7 +4,8 @@ import { useRapier } from '@react-three/rapier'
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Decor as DecorData, Instance } from '@/game/core/placement'
-import { windMaterial, plantMaterial } from '@/game/render/tsl/wind'
+import { windMaterial, plantMaterial, shrubMaterial } from '@/game/render/tsl/wind'
+import { useOrigins } from './Vegetation'
 
 function painted(geo: THREE.BufferGeometry, hex: string, y = 0, x = 0, z = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo
@@ -194,7 +195,7 @@ export default function Decor({ data }: { data: DecorData }) {
   const mats = useMemo(
     () => ({
       fern: plantMaterial(0.12, 0.7),
-      shrub: plantMaterial(0.08, 1, 1.4),
+      shrub: shrubMaterial(0.08, 1, 1.1, 0.35),
       solid: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     }),
     [],
@@ -202,6 +203,7 @@ export default function Decor({ data }: { data: DecorData }) {
   useDisposeOnUnmount(geos, mats)
   const redM = useMemo(() => data.mushrooms.filter((it) => it.tint < 0.5), [data])
   const brownM = useMemo(() => data.mushrooms.filter((it) => it.tint >= 0.5), [data])
+  const shrubGeo = useOrigins(geos.shrub, data.shrubs, 0.05)
 
   const pebbles = useRef<THREE.InstancedMesh>(null)
   const ferns = useRef<THREE.InstancedMesh>(null)
@@ -221,14 +223,14 @@ export default function Decor({ data }: { data: DecorData }) {
     fill(logs.current, data.logs, (it, c) => c.setScalar(0.85 + it.tint * 0.15))
     fill(stumps.current, data.stumps, (it, c) => c.setScalar(0.85 + it.tint * 0.15))
     fill(branches.current, data.branches, (it, c) => c.setScalar(0.8 + it.tint * 0.2))
-  }, [data, redM, brownM])
+  }, [data, redM, brownM, shrubGeo])
 
   return (
     <>
       <DecorColliders data={data} />
       {data.pebbles.length > 0 && <instancedMesh ref={pebbles} args={[geos.pebble, mats.solid, data.pebbles.length]} receiveShadow />}
       {data.ferns.length > 0 && <instancedMesh ref={ferns} args={[geos.fern, mats.fern, data.ferns.length]} receiveShadow />}
-      {data.shrubs.length > 0 && <instancedMesh ref={shrubs} args={[geos.shrub, mats.shrub, data.shrubs.length]} castShadow receiveShadow />}
+      {data.shrubs.length > 0 && <instancedMesh ref={shrubs} args={[shrubGeo, mats.shrub, data.shrubs.length]} castShadow receiveShadow />}
       {redM.length > 0 && <instancedMesh ref={mushRed} args={[geos.mushRed, mats.solid, redM.length]} />}
       {brownM.length > 0 && <instancedMesh ref={mushBrown} args={[geos.mushBrown, mats.solid, brownM.length]} />}
       {data.logs.length > 0 && <instancedMesh ref={logs} args={[geos.log, mats.solid, data.logs.length]} castShadow receiveShadow />}
