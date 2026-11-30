@@ -909,7 +909,10 @@ export default function Player({
       // thorny scrub: you can push through it, at a crawl
       const inScrub = scrubAt(P.x, P.z)
       if (inScrub && !prompt) prompt = 'Pushing through thorny scrub'
-      g.slopeF = damp(g.slopeF, slopeSpeedFactor(grade) * (1 - 0.5 * wade) * hurtF * (inScrub ? SCRUB_SPEED : 1), 4, dt)
+      // eased so bumps don't jerk, but slowing down is near instant: turning from a run downhill to uphill kept the
+      // downhill boost a moment and pushed the player up the slope
+      const slopeTarget = slopeSpeedFactor(grade) * (1 - 0.5 * wade) * hurtF * (inScrub ? SCRUB_SPEED : 1)
+      g.slopeF = damp(g.slopeF, slopeTarget, slopeTarget < g.slopeF ? 25 : 4, dt)
       if (wade > 0.15) {
         // cold feet, and the current pushes the deeper you stand in it
         run.coldLoss += rawDt * COLD_WADE * wade
@@ -924,7 +927,8 @@ export default function Player({
       }
       if (grounded && hv > 0.2 && Math.abs(g.slopeF - 1) > 0.02) {
         const k = ACC_DELTA * e!.slideFriction
-        const b = clamp(k * (1 / g.slopeF - 1), -0.08, 0.5) * rb!.mass()
+        // a push (b < 0) only while really going downhill
+        const b = clamp(k * (1 / g.slopeF - 1), grade < -0.03 ? -0.08 : 0, 0.5) * rb!.mass()
         vec.x = -vel.x * b
         vec.y = 0
         vec.z = -vel.z * b
