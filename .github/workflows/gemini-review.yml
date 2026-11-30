@@ -41,11 +41,13 @@ jobs:
             )}]}]
           }' > "${RUNNER_TEMP}/request.json"
 
-          curl -sS --fail-with-body \
+          # 503 (model overloaded) is usually transient: retry with a delay.
+          curl -sS --fail-with-body --retry 6 --retry-delay 20 --retry-max-time 300 \
             "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent" \
             -H "x-goog-api-key: ${GEMINI_API_KEY}" \
             -H "Content-Type: application/json" \
-            -d @"${RUNNER_TEMP}/request.json" > "${RUNNER_TEMP}/response.json"
+            -d @"${RUNNER_TEMP}/request.json" > "${RUNNER_TEMP}/response.json" \
+            || { echo "Gemini API error:"; head -c 2000 "${RUNNER_TEMP}/response.json"; exit 1; }
 
           jq -r '.candidates[0].content.parts | map(.text // "") | join("")' "${RUNNER_TEMP}/response.json" > "${RUNNER_TEMP}/review.md"
           if [ ! -s "${RUNNER_TEMP}/review.md" ] || [ "$(cat "${RUNNER_TEMP}/review.md")" = "null" ]; then
