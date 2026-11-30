@@ -1,0 +1,59 @@
+name: "Gemini Code Review (on command)"
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    # Only on PR comments containing "/gemini" (case-insensitive), posted by the owner,
+    # a member or a collaborator (protects the GEMINI_API_KEY secret).
+    if: >-
+      ${{ github.event.issue.pull_request
+      && contains(github.event.comment.body, '/gemini')
+      && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      PR_NUMBER: ${{ github.event.issue.number }}
+      MODEL: gemini-4-hydrogen
+    steps:
+      - name: Fetch PR diff
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+            -H "Accept: application/vnd.github.diff" > "${RUNNER_TEMP}/full.diff"
+          # Keep the prompt within a sane size.
+          head -c 300000 "${RUNNER_TEMP}/full.diff" > "${RUNNER_TEMP}/pr.diff"
+
+      - name: Review with Gemini
+        run: |
+          jq -n --rawfile diff "${RUNNER_TEMP}/pr.diff" '{
+            contents: [{parts: [{text: (
+              "You are a senior engineer reviewing a pull request. Answer in English, in Markdown. " +
+              "Give a short summary, then list concrete problems (bugs, security, performance, missing edge cases) " +
+              "with file and line when possible, then optional suggestions. Be concise and skip praise.\n\n" +
+              "Pull request diff:\n\n" + $diff
+            )}]}]
+          }' > "${RUNNER_TEMP}/request.json"
+
+          curl -sS --fail-with-body \
+            "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent" \
+            -H "x-goog-api-key: ${GEMINI_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d @"${RUNNER_TEMP}/request.json" > "${RUNNER_TEMP}/response.json"
+
+          jq -r '.candidates[0].content.parts | map(.text // "") | join("")' "${RUNNER_TEMP}/response.json" > "${RUNNER_TEMP}/review.md"
+          if [ ! -s "${RUNNER_TEMP}/review.md" ] || [ "$(cat "${RUNNER_TEMP}/review.md")" = "null" ]; then
+            echo "Gemini returned no review:"; head -c 2000 "${RUNNER_TEMP}/response.json"; exit 1
+          fi
+          printf '\n\n---\n_Review by Gemini (%s)_\n' "${MODEL}" >> "${RUNNER_TEMP}/review.md"
+
+      - name: Post review comment
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            -F body=@"${RUNNER_TEMP}/review.md" > /dev/null
