@@ -5,7 +5,7 @@ import { useRapier } from '@react-three/rapier'
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Instance, Vegetation as VegetationData } from '@/game/core/placement'
-import { bushMaterial, plantMaterial, windMaterial } from '@/game/render/tsl/wind'
+import { plantMaterial, shrubMaterial, windMaterial } from '@/game/render/tsl/wind'
 import { makeSpecies } from './species'
 import { texturedLambert } from '@/game/render/tsl/surface'
 
@@ -121,16 +121,46 @@ interface LayerProps {
   squash?: (it: Instance) => number
   sink?: number
   shadow?: boolean
+  /** per-instance roots for shrubMaterial (plants the player pushes aside) */
+  origins?: boolean
 }
 
-function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow }: Omit<LayerProps, 'far'>) {
+function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow, origins }: Omit<LayerProps, 'far'>) {
   const ref = useRef<THREE.InstancedMesh>(null)
-  useLayoutEffect(() => fill(ref.current, items, colorOf, squash, sink), [items, colorOf, squash, sink, geo])
-  return <instancedMesh ref={ref} args={[geo, mat, items.length]} castShadow={shadow} receiveShadow />
+  const g = useOrigins(geo, items, sink ?? 0, !!origins)
+  useLayoutEffect(() => fill(ref.current, items, colorOf, squash, sink), [items, colorOf, squash, sink, g])
+  return <instancedMesh ref={ref} args={[g, mat, items.length]} castShadow={shadow} receiveShadow />
+}
+
+/**
+ * The geometry with a per-instance `origin` (root x, y, z, scale) for shrubMaterial. Shares the source's
+ * attributes; on cleanup only the origin buffer is released (disposing the wrapper as is would free the shared ones).
+ */
+export function useOrigins(geo: THREE.BufferGeometry, items: Instance[], sink: number, on = true) {
+  const g = useMemo(() => {
+    if (!on) return geo
+    const w = new THREE.BufferGeometry()
+    for (const [name, a] of Object.entries(geo.attributes)) w.setAttribute(name, a)
+    w.setIndex(geo.index)
+    const o = new Float32Array(items.length * 4)
+    items.forEach((it, i) => o.set([it.x, it.y - sink * it.scale, it.z, it.scale], i * 4))
+    w.setAttribute('origin', new THREE.InstancedBufferAttribute(o, 4))
+    return w
+  }, [geo, items, sink, on])
+  useEffect(
+    () => () => {
+      if (g === geo) return
+      for (const name of Object.keys(g.attributes)) if (name !== 'origin') g.deleteAttribute(name)
+      g.setIndex(null)
+      g.dispose()
+    },
+    [g, geo],
+  )
+  return g
 }
 
 /** One vegetation layer split into chunks with distance tiers. */
-function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true }: LayerProps) {
+function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true, origins }: LayerProps) {
   const chunks = useMemo(() => {
     const m = new Map<string, { cx: number; cz: number; items: Instance[] }>()
     for (const it of items) {
@@ -150,7 +180,7 @@ function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true 
         const t = tiers[i] ?? 2
         if (t === 2 || (t === 1 && !far)) return null
         const g = t === 0 ? geo : far!
-        return <ChunkMesh key={`${c.cx}:${c.cz}:${t}`} items={c.items} geo={g} mat={mat} colorOf={colorOf} squash={squash} sink={sink} shadow={shadow && t === 0} />
+        return <ChunkMesh key={`${c.cx}:${c.cz}:${t}`} items={c.items} geo={g} mat={mat} colorOf={colorOf} squash={squash} sink={sink} shadow={shadow && t === 0} origins={origins} />
       })}
     </>
   )
@@ -229,7 +259,7 @@ function VegetationColliders({ data }: { data: VegetationData }) {
         body,
       )
     }
-    // scrub has no collider: you push through it, slowly (see Player), and it bends away (bushMaterial)
+    // scrub has no collider: you push through it, slowly (see Player), and it tilts away (shrubMaterial)
     return () => world.removeRigidBody(body)
   }, [world, rapier, data])
   return null
@@ -279,8 +309,8 @@ export default function Vegetation({ data }: { data: VegetationData }) {
       grass: plantMaterial(0.18, 0.6),
       flower: plantMaterial(0.12, 0.45),
       rock: texturedLambert(1.8, 2), // grainy stone
-      bush: bushMaterial(),
-      shrubs: plantMaterial(0.12, 2, 1.6),
+      bush: shrubMaterial(0.1, 2, 1.1, 0.42),
+      shrubs: shrubMaterial(0.12, 2, 1.2, 0.3),
     }),
     [],
   )
@@ -295,7 +325,7 @@ export default function Vegetation({ data }: { data: VegetationData }) {
         <Layer key={`b${k}`} items={items} geo={species.broadleaves[k].near} far={species.broadleaves[k].far} mat={mats.broadleaf} colorOf={leafColor} sink={TREE_SINK} />
       ))}
       {bySp.shrubs.map((items, k) => (
-        <Layer key={`s${k}`} items={items} geo={species.shrubs[k].near} far={species.shrubs[k].far} mat={mats.shrubs} colorOf={leafColor} />
+        <Layer key={`s${k}`} items={items} geo={species.shrubs[k].near} far={species.shrubs[k].far} mat={mats.shrubs} colorOf={leafColor} origins />
       ))}
       <Layer items={data.grass} geo={geos.grass} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />
       {data.reeds && <Layer items={data.reeds} geo={geos.reed} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />}
@@ -303,7 +333,7 @@ export default function Vegetation({ data }: { data: VegetationData }) {
       {bySp.rocks.map((items, k) => (
         <Layer key={`r${k}`} items={items} geo={species.rocks[k].near} far={species.rocks[k].far} mat={mats.rock} colorOf={rockColor} squash={k === 0 ? rockSquash : undefined} sink={ROCK_SINK} shadow={k !== 2} />
       ))}
-      <Layer items={data.bushes} geo={geos.bush} far={geos.bushFar} mat={mats.bush} colorOf={bushColor} sink={0.15} />
+      <Layer items={data.bushes} geo={geos.bush} far={geos.bushFar} mat={mats.bush} colorOf={bushColor} sink={0.15} origins />
     </>
   )
 }
