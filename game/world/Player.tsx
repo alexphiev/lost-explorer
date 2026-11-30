@@ -65,6 +65,8 @@ const FOREARM = 0.31
 const HAND_R = 0.05
 // climbing holds: limbs move in diagonal pairs (0 = left hand + right foot, 1 = right hand + left foot)
 const HOLD_STEP = 0.45 // a planted limb this far from its ideal hold (body moved on) lets its pair reach again
+const HEAD_YAW_MAX = 1.22 // ±70°: how far the head turns toward where the camera looks
+const HEAD_TURN_BACK = 2.2 // looking further back than ~125°: the head turns back to the front
 const HOLD_LEAD = 0.25 // new holds land this far ahead in the direction of travel
 const BODY_OFF_WALL = 0.4 // body origin (hips) distance from the surface while climbing
 const MANTLE_HANDS_END = 0.65 // mantle progress until which the hands stay on the edge
@@ -1105,10 +1107,23 @@ export default function Player({
       torso.current.rotation.x = g.lean
       torso.current.rotation.y = damp(torso.current.rotation.y, pose.torsoYaw, 8, dt)
     }
-    // climbing: tip the head back to look up where you're going, not face-first into the wall
+    // climbing: tip the head back to look up where you're going, not face-first into the wall.
+    // On foot or swimming the head follows the camera: turns up to ±70°, looks up 25° / down 35°; when you look
+    // back at the explorer's face, it turns back to the front (nobody turns their head 180°)
     if (head.current) {
+      let yaw = 0
+      let pitchH = 0
+      if (g.mode === 'ground' || g.mode === 'swim') {
+        const f = e!.bodyZAxis
+        const rel = wrapAngle(Math.atan2(run.view.x, run.view.z) - Math.atan2(f.x, f.z))
+        if (Math.abs(rel) < HEAD_TURN_BACK) yaw = clamp(rel, -HEAD_YAW_MAX, HEAD_YAW_MAX) - pose.torsoYaw
+        const cp = st.camera.position
+        const camPitch = Math.atan2(cp.y - (P.y + 0.6), Math.hypot(cp.x - P.x, cp.z - P.z)) // > 0: camera above
+        pitchH = clamp((camPitch - 0.25) * 0.8, -0.45, 0.6) - g.lean * 0.6
+      }
       const lookUp = g.mode === 'climb' ? 0.35 + 0.25 * climbSteep : g.mode === 'mantle' ? 0.2 : 0
-      head.current.rotation.x = damp(head.current.rotation.x, -lookUp, 5, dt)
+      head.current.rotation.x = damp(head.current.rotation.x, pitchH - lookUp, 5, dt)
+      head.current.rotation.y = damp(head.current.rotation.y, yaw, 5, dt)
     }
     // hands and feet on holds: climbing (all four), mantling (hands push on the edge for the first part)
     let kArm = g.mode === 'ground' ? 20 : kJoints
