@@ -16,6 +16,8 @@ export interface LevelSpec {
   geography?: Geography
   /** the clock: when the level starts, how fast time runs, and when it is lost */
   time?: LevelTime
+  /** false: no compass yet (level 1: you find his at the end) */
+  compass?: boolean
 }
 
 /**
@@ -52,13 +54,15 @@ export const LEVELS: Level[] = [
     id: 1,
     name: 'First Light',
     seed: 'bearing-01-first-light',
-    blurb: 'A hiking trail crosses this valley. Find its red and white marks and follow them to the village.',
+    blurb: 'A long-distance trail, red and white marks, a valley. You follow the GR, as planned.',
     spec: {
-      goal: 'village',
+      // the GR runs to a closure (rockfall) at ~600–800 m; the level ends off the trail, at an abandoned house
+      goal: 'house',
       distance: [600, 800],
       clues: [],
       trail: true,
-      intro: 'A long-distance hiking trail (a GR) crosses this valley down to the village. Find it, then follow its red and white marks.',
+      compass: false,
+      intro: 'You follow the GR, as planned. Find its red and white marks.',
       // a clear morning, no time limit: learn to walk, climb and read the land
       time: { start: 8.5 },
     },

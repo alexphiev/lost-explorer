@@ -233,16 +233,17 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
     found = [...found, i]
     if (c.broken) {
       marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: 'Broken trail post', day: s.day, hour, clue: c.kind }]
-      lines.push('A trail post with the red and white mark, but its arrow has snapped off and lies in the grass at its foot. Which way now? You’ll have to read the land and find the next mark yourself.')
+      lines.push('A trail post with the red and white mark, its arrow lying in the grass at its foot. Not snapped: cut clean, with a knife. Someone wanted the trail to end here.')
       return
     }
     marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: def.name, day: s.day, hour, clue: c.kind, bearing: c.bearing }]
     lines.push(def.text.replace('{dir}', compassName(c.bearing)))
   })
-  const goalSeen = s.goalSeen || Math.hypot(v.goal.x - x, v.goal.z - z) < GOAL_NEAR
+  // the abandoned house hides in a hollow off the trail: it shows on the map only once you are close
+  const goalSeen = s.goalSeen || Math.hypot(v.goal.x - x, v.goal.z - z) < (v.goal.kind === 'house' ? 100 : GOAL_NEAR)
   // the goal is lit at night: seen from far, in line of sight
   let lightSeen = !!s.lightSeen
-  if (night && !lightSeen) {
+  if (night && !lightSeen && GOALS[v.goal.kind].light) {
     const d = Math.hypot(v.goal.x - x, v.goal.z - z)
     if (d < GOAL_LIGHT_RANGE && inSight(v, x, z, eye, v.goal.x, v.goal.z, 4) && seen(v.goal.x, v.goal.z, d, 4)) {
       lightSeen = true

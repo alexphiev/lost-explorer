@@ -353,7 +353,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   useEffect(() => {
     const gx = valley.village.x - world.terrain.centerX
     const gz = valley.village.z - world.terrain.centerZ
-    const reach = valley.goal.kind === 'village' ? 60 : 12
+    const reach = valley.goal.kind === 'village' ? 60 : valley.goal.kind === 'house' ? 2.6 : 12 // the house: walk in, to the table
     if (!active || !ready) return
     let last = performance.now()
     const id = setInterval(() => {
@@ -652,7 +652,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           <p className="rounded-md border border-amber-200/40 bg-[#3b2a1a]/90 px-5 py-3 font-serif text-base text-amber-50 shadow-lg">Walking into the valley…</p>
         </div>
       )}
-      <Compass strip={compass} bearing={bearing} />
+      {valley.compass && <Compass strip={compass} bearing={bearing} />}
       {/* performance, for playtests */}
       <div ref={perf} className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs" />
       {nearCamp && camp && (

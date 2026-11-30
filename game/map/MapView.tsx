@@ -419,6 +419,21 @@ export default function MapView() {
             <p className="mb-4 italic opacity-80">
               {run.status === 'won' ? goal.found : 'Nobody is looking for you here any more.'}
             </p>
+            {run.status === 'won' && goal.note && (
+              // his note: handwriting on a scrap of paper, then your answer
+              <div className="mb-4">
+                <div
+                  className="mx-auto mb-3 max-w-xs -rotate-1 rounded-sm bg-[#f4efe2] px-5 py-4 text-left text-lg leading-snug text-[#2b2a33] shadow-md"
+                  style={{ fontFamily: '"Segoe Script", "Bradley Hand", "Comic Sans MS", cursive' }}
+                >
+                  {goal.note.map((l, i) => (
+                    <div key={i}>{l}</div>
+                  ))}
+                </div>
+                {goal.reply && <p className="font-serif text-lg font-bold">{goal.reply}</p>}
+                {goal.reward && <p className="mt-2 text-sm">You take: <b>{goal.reward}</b></p>}
+              </div>
+            )}
             <div className="mb-4 grid grid-cols-3 gap-2 text-sm">
               <div className="rounded bg-[#3b2a1a]/10 p-2">
                 <div className="text-xs uppercase opacity-60">Time</div>

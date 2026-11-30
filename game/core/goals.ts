@@ -1,5 +1,5 @@
 /** What ends a level (a sign of civilisation) and the clues that lead to it. */
-export type GoalKind = 'village' | 'cabin' | 'boat' | 'cave' | 'hut'
+export type GoalKind = 'village' | 'house' | 'cabin' | 'boat' | 'cave' | 'hut'
 
 export type ClueKind =
   | 'track' | 'signpost' | 'fence' | 'line' | 'footprints' | 'tin' | 'cairn' | 'piton' | 'blaze' | 'saw' | 'oar' | 'buoy' | 'firepit'
@@ -7,6 +7,8 @@ export type ClueKind =
   | 'lantern' | 'fireflies' | 'embers'
   // a long-distance trail's posts (GR: red and white marks)
   | 'waymark'
+  // where the GR is closed (level 1): a rockfall, a board, a missing-person notice
+  | 'notice'
 
 export interface GoalDef {
   name: string
@@ -22,6 +24,12 @@ export interface GoalDef {
   light: string
   /** metres: how close you must get to finish the level (on the map, or by pressing M in 3D) */
   reach: number
+  /** a handwritten note found there (shown on the end screen, line by line) */
+  note?: string[]
+  /** the explorer's answer, one line under the note */
+  reply?: string
+  /** what you take with you (main object of the level) */
+  reward?: string
 }
 
 export const GOALS: Record<GoalKind, GoalDef> = {
@@ -33,6 +41,18 @@ export const GOALS: Record<GoalKind, GoalDef> = {
     smoke: true,
     light: 'the lit windows of houses',
     reach: 120,
+  },
+  house: {
+    name: 'Abandoned house',
+    intro: 'You follow the GR, as planned.',
+    found: 'A stone house with a caved-in roof. Inside, a rolled sleeping bag, a clean mess tin, a photo pinned to the wall: two boys at the start of this same trail. On the table, his compass, on a sheet of paper.',
+    visibleFar: false,
+    smoke: false,
+    light: '',
+    reach: 4,
+    note: ["If you're the one reading this:", "don't look for me.", "I'm not lost. I left.", 'Go home. I mean it.'],
+    reply: 'No. Not this time.',
+    reward: 'His compass. Its bezel is set to 47°.',
   },
   cabin: {
     name: "Forester's cabin",
@@ -97,6 +117,11 @@ export const CLUES: Record<ClueKind, ClueDef> = {
   buoy: { name: 'Net buoy', text: 'A faded net buoy tangled in the grass, carried here from the {dir}.', far: false },
   firepit: { name: 'Old fire', text: 'A ring of blackened stones, ash still dry under a flat rock. Footprints leave {dir}.', far: false },
   waymark: { name: 'GR trail post', text: 'A trail post with the red and white mark of the GR. Its arrow points {dir}.', far: false },
+  notice: {
+    name: 'Trail closed',
+    text: 'A barrier across the GR: CLOSED, ROCKFALL. Pinned to the board, a faded missing-person notice. The face in the photo is your brother’s. “Last seen near the old farm house,” to the {dir}.',
+    far: false,
+  },
   lantern: { name: 'Lantern', text: 'A storm lantern hangs from a branch, still burning. Someone left it to mark the way {dir}.', far: true, night: true },
   fireflies: { name: 'Fireflies', text: 'Fireflies drift low over the water, a pale trail of them following the stream {dir}.', far: false, night: true },
   embers: { name: 'Glowing embers', text: 'A red glow in the dark: embers of a fire, banked for the night. Fresh boot prints lead {dir}.', far: true, night: true },

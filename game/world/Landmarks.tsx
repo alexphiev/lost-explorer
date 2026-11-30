@@ -52,6 +52,8 @@ export function ClueProp({ kind, at, broken }: { kind: ClueKind; at: Anchor; bro
             </mesh>
           ))}
         </RigidBody>
+      ) : kind === 'notice' ? (
+        <TrailClosed />
       ) : kind === 'signpost' ? (
         <>
           <mesh position={[0, 1.1, 0]} castShadow>
@@ -128,7 +130,9 @@ export function ClueProp({ kind, at, broken }: { kind: ClueKind; at: Anchor; bro
 export function GoalProp({ kind, at }: { kind: Exclude<GoalKind, 'village'>; at: Anchor }) {
   return (
     <RigidBody type="fixed" colliders={false} position={[at.x, at.y, at.z]} rotation={[0, at.rotation, 0]}>
-      {kind === 'boat' ? (
+      {kind === 'house' ? (
+        <AbandonedHouse />
+      ) : kind === 'boat' ? (
         // hull along local z, beached on the bank
         <group position={[0, 0.25, 0]} rotation={[0, 0, 0.08]}>
           <mesh castShadow receiveShadow>
@@ -697,6 +701,138 @@ export function GrMarks({ spots }: { spots: GrMarkSpot[] }) {
           </group>
         </group>
       ))}
+    </>
+  )
+}
+
+/**
+ * Level 1's end: a stone house, roof half caved in, door open toward local +z. Inside, what he left: a rolled
+ * sleeping bag, a mess tin, a photo on the wall, and on the table his compass on a sheet of paper. You can walk in.
+ */
+function AbandonedHouse() {
+  const wall = '#8b857a'
+  const W = 6
+  const D = 5
+  const H = 2.6
+  const T = 0.45
+  return (
+    <>
+      {/* walls: back, sides, front split around the door */}
+      {[
+        [0, H / 2, -D / 2, W, H, T],
+        [-W / 2, H / 2, 0, T, H, D],
+        [W / 2, H / 2, 0, T, H, D],
+        [-1.85, H / 2, D / 2, 2.3, H, T],
+        [1.85, H / 2, D / 2, 2.3, H, T],
+        [0, H - 0.35, D / 2, 1.4, 0.7, T],
+      ].map(([x, y, z, w, h, d], i) => (
+        <group key={i}>
+          <mesh position={[x, y, z]} castShadow receiveShadow>
+            <boxGeometry args={[w, h, d]} />
+            <meshLambertMaterial color={i % 2 ? wall : '#938d82'} flatShading />
+          </mesh>
+          <CuboidCollider args={[w / 2, h / 2, d / 2]} position={[x, y, z]} />
+        </group>
+      ))}
+      {/* gables */}
+      {[-D / 2, D / 2].map((z, i) => (
+        <mesh key={i} position={[0, H, z]} scale={[W / 2, 1.4, 1]} rotation={[0, 0, Math.PI / 4]}>
+          <boxGeometry args={[1.41, 1.41, T]} />
+          <meshLambertMaterial color={wall} flatShading />
+        </mesh>
+      ))}
+      {/* one slope still on, the other fallen in */}
+      <mesh position={[-1.55, H + 0.75, 0]} rotation={[0, 0, 0.46]} castShadow receiveShadow>
+        <boxGeometry args={[3.5, 0.14, D + 0.6]} />
+        <meshLambertMaterial color="#5b4636" flatShading />
+      </mesh>
+      <mesh position={[2.1, 0.9, 0.4]} rotation={[0.15, 0.1, -0.95]} castShadow receiveShadow>
+        <boxGeometry args={[2.4, 0.12, 3.2]} />
+        <meshLambertMaterial color="#4c3a2c" flatShading />
+      </mesh>
+      <mesh position={[1.5, 2.9, -0.8]} rotation={[0, 0, -0.46]} castShadow>
+        <boxGeometry args={[0.16, 0.16, D]} />
+        <meshLambertMaterial color={WOOD} />
+      </mesh>
+      {/* a dark window on the side */}
+      <mesh position={[-W / 2 - 0.23, 1.5, -0.8]} rotation={[0, -Math.PI / 2, 0]}>
+        <planeGeometry args={[0.8, 0.7]} />
+        <meshLambertMaterial color="#1a140e" />
+      </mesh>
+      {/* inside: the table, his compass on a sheet of paper */}
+      <group position={[-0.9, 0, -1.2]}>
+        <mesh position={[0, 0.72, 0]} castShadow receiveShadow>
+          <boxGeometry args={[1.3, 0.07, 0.8]} />
+          <meshLambertMaterial color={WOOD} />
+        </mesh>
+        {[[-0.58, -0.33], [0.58, -0.33], [-0.58, 0.33], [0.58, 0.33]].map(([x, z], i) => (
+          <mesh key={i} position={[x, 0.36, z]}>
+            <boxGeometry args={[0.07, 0.72, 0.07]} />
+            <meshLambertMaterial color={WOOD} />
+          </mesh>
+        ))}
+        <mesh position={[0.1, 0.765, 0.05]} rotation={[0, 0.2, 0]}>
+          <boxGeometry args={[0.3, 0.004, 0.42]} />
+          <meshLambertMaterial color="#efe9da" />
+        </mesh>
+        <mesh position={[0.12, 0.78, 0.0]}>
+          <cylinderGeometry args={[0.06, 0.06, 0.025, 14]} />
+          <meshLambertMaterial color="#2f4a3a" />
+        </mesh>
+      </group>
+      {/* a rolled sleeping bag and a mess tin by the back wall, a photo pinned above */}
+      <mesh position={[1.6, 0.2, -1.9]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.2, 0.2, 0.9, 10]} />
+        <meshLambertMaterial color="#3f5e74" />
+      </mesh>
+      <mesh position={[0.9, 0.06, -1.95]}>
+        <cylinderGeometry args={[0.09, 0.08, 0.12, 10]} />
+        <meshLambertMaterial color="#9aa0a3" />
+      </mesh>
+      <mesh position={[-0.9, 1.55, -D / 2 + T / 2 + 0.01]}>
+        <planeGeometry args={[0.18, 0.13]} />
+        <meshLambertMaterial color="#d9cfb6" />
+      </mesh>
+    </>
+  )
+}
+
+/** Where the GR is closed: a rockfall across the trail, a barrier with red and white tape, a board with a notice. */
+function TrailClosed() {
+  return (
+    <>
+      {[[-1.6, 0.5, -2.2, 0.9], [0.4, 0.7, -2.8, 1.2], [2.2, 0.45, -2, 0.8], [-0.4, 0.35, -1.6, 0.6]].map(([x, y, z, r], i) => (
+        <mesh key={i} position={[x, y, z]} castShadow receiveShadow>
+          <dodecahedronGeometry args={[r, 0]} />
+          <meshLambertMaterial color={i % 2 ? '#7d776c' : STONE} flatShading />
+        </mesh>
+      ))}
+      {[-1.5, 1.5].map((x, i) => (
+        <mesh key={i} position={[x, 0.55, 0]} castShadow>
+          <boxGeometry args={[0.09, 1.1, 0.09]} />
+          <meshLambertMaterial color={WOOD} />
+        </mesh>
+      ))}
+      {[0, 1, 2, 3, 4, 5].map((k) => (
+        <mesh key={k} position={[-1.25 + k * 0.5, 0.9, 0]}>
+          <boxGeometry args={[0.5, 0.07, 0.02]} />
+          <meshLambertMaterial color={k % 2 ? '#c8202a' : '#f2f2ee'} />
+        </mesh>
+      ))}
+      {/* the board, and the notice pinned on it */}
+      <mesh position={[2.3, 0.75, 0.3]} castShadow>
+        <boxGeometry args={[0.08, 1.5, 0.08]} />
+        <meshLambertMaterial color={WOOD} />
+      </mesh>
+      <mesh position={[2.3, 1.35, 0.36]}>
+        <boxGeometry args={[0.8, 0.55, 0.04]} />
+        <meshLambertMaterial color="#7a5a3a" />
+      </mesh>
+      <mesh position={[2.3, 1.35, 0.385]}>
+        <planeGeometry args={[0.3, 0.42]} />
+        <meshLambertMaterial color="#ece6d6" />
+      </mesh>
+      <CuboidCollider args={[1.6, 0.6, 0.3]} position={[0, 0.6, 0]} />
     </>
   )
 }

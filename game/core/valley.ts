@@ -28,6 +28,8 @@ export interface Valley {
   intro?: string
   /** the level's clock */
   time: LevelTime
+  /** the compass strip in 3D (false in level 1: you find his at the end) */
+  compass: boolean
   /** what grows where (scenery) */
   ecology: Ecology
   /** named features drawn on the map once seen: summits and lakes */
@@ -231,10 +233,19 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   const cell = map.size / map.segments
   const index = (x: number, z: number) => Math.round((z + map.size / 2) / cell) * n + Math.round((x + map.size / 2) / cell)
   const site = { field, map, ok, index }
-  const goal = placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
+  let goal = placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
   const trail = spec.trail ? layTrail(site, goal, seed) : undefined
   const clues = trail ? waymarks(site, trail) : placeClues(site, seed, spec, goal, parent)
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  // level 1: the GR doesn't lead to the end. It runs on to a closure; the house is off the trail, reached from
+  // the post whose arrow he cut (his boot prints) or from the closure's missing-person notice
+  if (trail && spec.goal === 'house') {
+    const hidden = hideHouse(site, seed, trail, clues)
+    if (hidden) {
+      clues.push(...hidden.clues)
+      goal = hidden.house
+    }
+  }
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**
@@ -352,6 +363,53 @@ export function trailMarks(trail: Point[], clues: Clue[]): { x: number; z: numbe
     out.push({ x: trail[m].x, z: trail[m].z, toward: ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360 })
   }
   return out
+}
+
+/**
+ * Level 1's ending, off the trail: the abandoned house 200–450 m (and ≥500 m from the start) from the post whose arrow was cut, on the side
+ * away from the rest of the trail and out of its sight lines (≥150 m from any trail point), reachable on foot.
+ * His boot prints lead there from the cut post; at the trail's end, a closure board with a missing-person notice
+ * points to it too (the two ways in).
+ */
+function hideHouse(s: SiteInfo, seed: string, trail: Point[], clues: Clue[]): { house: Goal; clues: Clue[] } | null {
+  const k = clues.findIndex((c) => c.broken)
+  if (k < 0) return null
+  const cut = clues[k]
+  const rng = makeRng(seed, 'house')
+  const bearingTo = (a: Point, b: Point) => ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360
+  let best: { x: number; z: number; score: number } | null = null
+  for (let t = 0; t < 400; t++) {
+    const a = rng() * Math.PI * 2
+    const r = 200 + rng() * 250
+    const x = cut.x + Math.cos(a) * r
+    const z = cut.z + Math.sin(a) * r
+    if (Math.abs(x) > s.map.size / 2 - 150 || Math.abs(z) > s.map.size / 2 - 150) continue
+    if (!standable(s, x, z, 0.25) || !s.ok[s.index(x, z)]) continue
+    if (Math.hypot(x, z) < 500) continue // not something you stumble on from the start
+    let near = Infinity
+    for (let i = 0; i < trail.length; i += 3) near = Math.min(near, Math.hypot(trail[i].x - x, trail[i].z - z))
+    if (near < 150) continue
+    // tucked away: lower than its surroundings scores higher (a hollow, not a ridge top)
+    const around = [0, 1, 2, 3].reduce((m, q) => m + s.field.height(x + Math.cos(q * 1.57) * 40, z + Math.sin(q * 1.57) * 40), 0) / 4
+    const score = around - s.field.height(x, z) + rng() * 4
+    if (!best || score > best.score) best = { x, z, score }
+  }
+  if (!best) return null
+  const path = easiestPath(s.field, s.map, cut, best)
+  if (!path || path.length < 6) return null
+  // his prints: one ~25 m from the post (seen when you look around it), one around two thirds of the way
+  const at = (f: number) => path[Math.min(path.length - 2, Math.max(1, Math.round(f * (path.length - 1))))]
+  const p1 = path.find((p) => Math.hypot(p.x - cut.x, p.z - cut.z) > 22) ?? at(0.2)
+  const p2 = at(0.65)
+  const prints: Clue[] = [
+    { kind: 'footprints', x: p1.x, z: p1.z, bearing: bearingTo(p1, p2) },
+    { kind: 'footprints', x: p2.x, z: p2.z, bearing: bearingTo(p2, best) },
+  ]
+  // the closure at the trail's end
+  const end = trail[trail.length - 1]
+  const notice: Clue = { kind: 'notice', x: end.x, z: end.z, bearing: bearingTo(end, best) }
+  const house: Goal = { kind: 'house', x: best.x, z: best.z, rotation: Math.atan2(cut.x - best.x, cut.z - best.z) }
+  return { house, clues: [...prints, notice] }
 }
 
 function waymarks(s: SiteInfo, trail: Point[]): Clue[] {

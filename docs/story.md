@@ -44,8 +44,16 @@ The clue kinds of `game/core/goals.ts` already fit; their journal lines get rewr
 **Intro line:** *"You follow the GR, as planned."* Nothing else. In the journal, a photo can be opened: two
 brothers at the start of the same trail, years ago. Not explained.
 
+**Two ways in, not one** (built): the GR does **not** lead to the house. It runs on (~3.6 km of switchbacks) to a
+closure: a rockfall, a barrier, and pinned on the board a faded **missing-person notice** with your brother's
+face, "last seen near the old farm house", pointing to it. The attentive player gets there sooner: at ~60 % of the
+trail one post's arrow lies in the grass, **cut clean with a knife** ("Someone wanted the trail to end here"), and
+his boot prints leave the trail 30 m away toward a hollow 200–450 m off the GR, where the house stands (≥ 150 m
+from any trail point, ≥ 500 m from the start, out of sight from the trail). Both players end at the same table;
+one knows he is missing before reading the note, the other learns it from the note itself.
+
 **On the way** (all optional, easy to miss):
-- The GR posts and painted marks (built), one arrow snapped off (built).
+- The GR posts and painted marks (built), the cut arrow (built: where he left the trail).
 - Initials carved on one post, his and yours, from that old hike.
 - The **ruin**: a camping stove, recent, cold. Someone slept here not long ago. The **fire steel** is in the
   ruin's hearth (side quest).
