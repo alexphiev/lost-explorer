@@ -292,7 +292,27 @@ export default function MapView() {
     ? completion(
         lv.spec,
         run.items ?? [],
-        valley.clues.flatMap((c, i) => (c.kind !== 'waymark' || c.broken ? [{ name: c.broken ? 'Cut trail post' : CLUES[c.kind].name, found: run.found?.includes(i) ?? false }] : [])),
+        (() => {
+          // grouped by name (two boot prints count as one line, 1/2); the cut post and the closure notice are two
+          // ways to the same discovery (how he left the trail): either one counts
+          const groups = new Map<string, { name: string; found: number; of: number }>()
+          const either = { name: 'Where he left the trail', found: 0, of: 1 }
+          valley.clues.forEach((c, i) => {
+            if (c.kind === 'waymark' && !c.broken) return
+            const seen = run.found?.includes(i) ?? false
+            if (c.broken || c.kind === 'notice') {
+              if (seen) either.found = 1
+              groups.set(either.name, either)
+              return
+            }
+            const name = CLUES[c.kind].name
+            const g = groups.get(name) ?? { name, found: 0, of: 0 }
+            g.of++
+            if (seen) g.found++
+            groups.set(name, g)
+          })
+          return [...groups.values()]
+        })(),
         run.status === 'won',
       )
     : null
@@ -446,18 +466,22 @@ export default function MapView() {
             {done && run.status === 'won' && (
               // what you found by name; what you missed only as a count (something was there, not where)
               <div className="mb-4 rounded bg-[#3b2a1a]/10 p-3 text-left text-sm">
-                {[
-                  ['Side quests', done.sides],
-                  ['His traces', done.traces],
-                ].map(([label, list]) => {
-                  const l = list as { name: string; found: boolean }[]
+                {(
+                  [
+                    ['Side quests', done.sides],
+                    ['His traces', done.traces],
+                  ] as const
+                ).map(([label, l]) => {
                   if (!l.length) return null
-                  const missed = l.filter((x) => !x.found).length
+                  const missed = l.reduce((a, x) => a + x.of - x.found, 0)
                   return (
-                    <div key={label as string} className="mb-1">
-                      <span className="text-xs uppercase opacity-60">{label as string} </span>
-                      {l.filter((x) => x.found).map((x, i) => (
-                        <span key={i} className="mr-2">▣ {x.name}</span>
+                    <div key={label} className="mb-1">
+                      <span className="text-xs uppercase opacity-60">{label} </span>
+                      {l.filter((x) => x.found > 0).map((x, i) => (
+                        <span key={i} className="mr-2">
+                          ▣ {x.name}
+                          {x.of > 1 ? ` ${x.found}/${x.of}` : ''}
+                        </span>
                       ))}
                       {missed > 0 && <span className="opacity-60">▢ {missed} missed</span>}
                     </div>

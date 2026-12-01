@@ -45,85 +45,91 @@ const DEER_BODY = '#8a5a34'
 const DEER_DARK = '#5e3c22'
 const DEER_PALE = '#cfb18a'
 
+// shared by every animal: spawning a herd adds meshes, never new geometries or materials
+const lam = (c: string, flat = false) => new THREE.MeshLambertMaterial({ color: c, flatShading: flat })
+const M = {
+  body: lam(DEER_BODY, true),
+  dark: lam(DEER_DARK, true),
+  pale: lam(DEER_PALE),
+  tail: lam('#e8dcc6'),
+  antler: lam('#d8c8a8'),
+  bird: lam('#3a3530'),
+  wing: lam('#4a443c'),
+}
+const G = {
+  body: new THREE.BoxGeometry(0.42, 0.45, 1.25),
+  belly: new THREE.BoxGeometry(0.36, 0.12, 1.0),
+  tail: new THREE.BoxGeometry(0.2, 0.22, 0.05),
+  neck: new THREE.BoxGeometry(0.2, 0.55, 0.22),
+  head: new THREE.BoxGeometry(0.18, 0.38, 0.2),
+  ear: new THREE.BoxGeometry(0.05, 0.14, 0.03),
+  antler: new THREE.CylinderGeometry(0.018, 0.025, 0.45, 4),
+  tine: new THREE.CylinderGeometry(0.014, 0.018, 0.2, 4),
+  leg: new THREE.BoxGeometry(0.08, 0.86, 0.09),
+  birdBody: new THREE.BoxGeometry(0.06, 0.06, 0.18),
+  wing: new THREE.BoxGeometry(0.3, 0.01, 0.1),
+}
+const LEGS = [
+  [-0.14, 0.45],
+  [0.14, 0.45],
+  [-0.14, -0.45],
+  [0.14, -0.45],
+]
+const WALK_OFFS = [0, Math.PI, Math.PI, 0] // diagonal pairs
+const RUN_OFFS = [0, 0, Math.PI, Math.PI] // bounding: front pair, then hind pair
+
 function DeerModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   const root = useRef<THREE.Group>(null)
   const neck = useRef<THREE.Group>(null)
-  const legs = [useRef<THREE.Group>(null), useRef<THREE.Group>(null), useRef<THREE.Group>(null), useRef<THREE.Group>(null)]
+  const legs = useRef<(THREE.Group | null)[]>([])
   useFrame(() => {
     const g = root.current
     if (!g) return
     const y = heightAt(terrain, d.x, d.z)
     const running = d.state === 2
-    // gait: walking legs in diagonal pairs, bounding front pair then hind pair together
     const amp = running ? 0.85 : d.speed > 0.05 ? 0.35 : 0
-    const offs = running ? [0, 0, Math.PI, Math.PI] : [0, Math.PI, Math.PI, 0]
+    const offs = running ? RUN_OFFS : WALK_OFFS
     for (let i = 0; i < 4; i++) {
-      const l = legs[i].current
+      const l = legs.current[i]
       if (l) l.rotation.x = Math.sin(d.phase + offs[i]) * amp
     }
     const bob = running ? Math.abs(Math.sin(d.phase)) * 0.35 : 0
     g.position.set(d.x, y + bob, d.z)
     g.rotation.y = d.yaw
     g.rotation.x = running ? Math.sin(d.phase) * 0.12 : 0
-    if (neck.current) neck.current.rotation.x = 0.35 - 1.35 * (1 - d.head) // grazing: head to the grass
+    // the neck pitches forward and down to graze (+x tips +y toward the front), upright when alert
+    if (neck.current) neck.current.rotation.x = -0.1 + 1.6 * (1 - d.head)
   })
   return (
     <group ref={root}>
       {/* body along +z (the way it faces) */}
-      <mesh position={[0, 1.0, 0]} castShadow>
-        <boxGeometry args={[0.42, 0.45, 1.25]} />
-        <meshLambertMaterial color={DEER_BODY} flatShading />
-      </mesh>
-      <mesh position={[0, 0.8, -0.05]}>
-        <boxGeometry args={[0.36, 0.12, 1.0]} />
-        <meshLambertMaterial color={DEER_PALE} />
-      </mesh>
-      {/* tail patch */}
-      <mesh position={[0, 1.08, -0.64]}>
-        <boxGeometry args={[0.2, 0.22, 0.05]} />
-        <meshLambertMaterial color="#e8dcc6" />
-      </mesh>
+      <mesh position={[0, 1.0, 0]} geometry={G.body} material={M.body} castShadow />
+      <mesh position={[0, 0.8, -0.05]} geometry={G.belly} material={M.pale} />
+      <mesh position={[0, 1.08, -0.64]} geometry={G.tail} material={M.tail} />
       <group ref={neck} position={[0, 1.15, 0.55]}>
-        <mesh position={[0, 0.25, 0.08]} rotation={[0.4, 0, 0]} castShadow>
-          <boxGeometry args={[0.2, 0.55, 0.22]} />
-          <meshLambertMaterial color={DEER_BODY} flatShading />
-        </mesh>
-        <mesh position={[0, 0.55, 0.25]} rotation={[1.0, 0, 0]} castShadow>
-          <boxGeometry args={[0.18, 0.38, 0.2]} />
-          <meshLambertMaterial color={DEER_DARK} flatShading />
-        </mesh>
+        <mesh position={[0, 0.25, 0.08]} rotation={[0.4, 0, 0]} geometry={G.neck} material={M.body} castShadow />
+        <mesh position={[0, 0.55, 0.25]} rotation={[1.0, 0, 0]} geometry={G.head} material={M.dark} castShadow />
         {[-1, 1].map((s) => (
-          <mesh key={s} position={[s * 0.1, 0.72, 0.18]} rotation={[0, 0, s * 0.6]}>
-            <boxGeometry args={[0.05, 0.14, 0.03]} />
-            <meshLambertMaterial color={DEER_DARK} />
-          </mesh>
+          <mesh key={s} position={[s * 0.1, 0.72, 0.18]} rotation={[0, 0, s * 0.6]} geometry={G.ear} material={M.dark} />
         ))}
         {d.stag &&
           [-1, 1].map((s) => (
             <group key={s} position={[s * 0.07, 0.75, 0.2]} rotation={[-0.3, 0, s * 0.45]}>
-              <mesh position={[0, 0.22, 0]}>
-                <cylinderGeometry args={[0.018, 0.025, 0.45, 4]} />
-                <meshLambertMaterial color="#d8c8a8" />
-              </mesh>
-              <mesh position={[0, 0.3, 0.08]} rotation={[0.9, 0, 0]}>
-                <cylinderGeometry args={[0.014, 0.018, 0.2, 4]} />
-                <meshLambertMaterial color="#d8c8a8" />
-              </mesh>
+              <mesh position={[0, 0.22, 0]} geometry={G.antler} material={M.antler} />
+              <mesh position={[0, 0.3, 0.08]} rotation={[0.9, 0, 0]} geometry={G.tine} material={M.antler} />
             </group>
           ))}
       </group>
       {/* legs: pivots at the shoulders and hips */}
-      {[
-        [-0.14, 0.45],
-        [0.14, 0.45],
-        [-0.14, -0.45],
-        [0.14, -0.45],
-      ].map(([x, z], i) => (
-        <group key={i} ref={legs[i]} position={[x, 0.85, z]}>
-          <mesh position={[0, -0.42, 0]}>
-            <boxGeometry args={[0.08, 0.86, 0.09]} />
-            <meshLambertMaterial color={DEER_DARK} />
-          </mesh>
+      {LEGS.map(([x, z], i) => (
+        <group
+          key={i}
+          ref={(el) => {
+            legs.current[i] = el
+          }}
+          position={[x, 0.85, z]}
+        >
+          <mesh position={[0, -0.42, 0]} geometry={G.leg} material={M.dark} />
         </group>
       ))}
     </group>
@@ -143,7 +149,8 @@ interface Bird {
 }
 interface Flock {
   id: number
-  born: number
+  /** seconds alive (the scene's time) */
+  age: number
   birds: Bird[]
 }
 
@@ -161,22 +168,13 @@ function BirdModel({ b }: { b: Bird }) {
   })
   return (
     <group ref={g}>
-      <mesh>
-        <boxGeometry args={[0.06, 0.06, 0.18]} />
-        <meshLambertMaterial color="#3a3530" />
-      </mesh>
+      <mesh geometry={G.birdBody} material={M.bird} />
       {/* wings hinge at the body */}
       <group ref={l}>
-        <mesh position={[0.15, 0, 0]}>
-          <boxGeometry args={[0.3, 0.01, 0.1]} />
-          <meshLambertMaterial color="#4a443c" />
-        </mesh>
+        <mesh position={[0.15, 0, 0]} geometry={G.wing} material={M.wing} />
       </group>
       <group ref={r}>
-        <mesh position={[-0.15, 0, 0]}>
-          <boxGeometry args={[0.3, 0.01, 0.1]} />
-          <meshLambertMaterial color="#4a443c" />
-        </mesh>
+        <mesh position={[-0.15, 0, 0]} geometry={G.wing} material={M.wing} />
       </group>
     </group>
   )
@@ -192,6 +190,7 @@ export default function Animals({
   waterAt,
   trees,
   seed,
+  active,
 }: {
   terrain: Terrain
   grid: EcoGrid
@@ -199,7 +198,16 @@ export default function Animals({
   /** trees near the player (birds take off from their crowns) */
   trees: Instance[]
   seed: string
+  /** false while the map is shown: animals freeze, no spawning */
+  active: boolean
 }) {
+  // the trees list changes as you walk: keep it in a ref so the birds' cooldown isn't reset
+  const treesRef = useRef(trees)
+  useEffect(() => {
+    treesRef.current = trees
+  }, [trees])
+  // wet = standing water over the ground (the same test for spawning and for moving)
+  const wet = (x: number, z: number) => waterAt(x, z) > heightAt(terrain, x, z) + 0.1
   const [herds, setHerds] = useState<Herd[]>([])
   const [flocks, setFlocks] = useState<Flock[]>([])
   const herdsRef = useRef(herds)
@@ -224,12 +232,11 @@ export default function Animals({
 
   // spawn and drop herds around the player (every 3 s, not in the frame loop)
   useEffect(() => {
+    if (!active) return
     const id = window.setInterval(() => {
       const p = runStore.getState().playerPosition
-      let list = herdsRef.current.filter((h) => {
-        const c = h.deer[0]
-        return Math.hypot(c.x - p.x, c.z - p.z) < 340
-      })
+      // a herd goes once all of it is far (fleeing deer spread out)
+      let list = herdsRef.current.filter((h) => h.deer.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 340))
       if (list.length < 2 && rnd() < 0.5) {
         for (let t = 0; t < 12; t++) {
           const a = rnd() * Math.PI * 2
@@ -237,7 +244,7 @@ export default function Animals({
           const x = p.x + Math.cos(a) * r
           const z = p.z + Math.sin(a) * r
           if (Math.abs(x) > terrain.size / 2 - 80 || Math.abs(z) > terrain.size / 2 - 80) continue
-          if (!DEER_HOME.has(grid.at(x, z)) || waterAt(x, z) > -Infinity) continue
+          if (!DEER_HOME.has(grid.at(x, z)) || wet(x, z)) continue
           const n = 2 + Math.floor(rnd() * 3)
           const deer: Deer[] = []
           for (let k = 0; k < n; k++) {
@@ -248,25 +255,26 @@ export default function Animals({
         }
       }
       if (list.length !== herdsRef.current.length || list.some((h, i) => h !== herdsRef.current[i])) setHerds(list)
-      // flocks live a few seconds
-      const now = performance.now()
-      const alive = flocksRef.current.filter((f) => now - f.born < 7000)
-      if (alive.length !== flocksRef.current.length) setFlocks(alive)
     }, 3000)
     return () => window.clearInterval(id)
-  }, [terrain, grid, waterAt, rnd])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [terrain, grid, waterAt, rnd, active])
 
   // birds burst out of a tree crown near you when you pass (more likely when you move fast)
   useEffect(() => {
+    if (!active) return
     let last = 0
     const id = window.setInterval(() => {
       const st = runStore.getState()
       const p = st.playerPosition
       const now = performance.now()
+      // flocks live a few seconds (their age counts only while the scene runs: see the frame loop)
+      const alive = flocksRef.current.filter((f) => f.age < 7)
+      if (alive.length !== flocksRef.current.length) setFlocks(alive)
       if (now - last < 9000 || st.audio.speed < 0.8 || flocksRef.current.length > 1) return
       if (rnd() > 0.12 + 0.05 * st.audio.speed) return
       let tree: Instance | null = null
-      for (const t of trees) {
+      for (const t of treesRef.current) {
         const d = Math.hypot(t.x - p.x, t.z - p.z)
         if (d > 8 && d < 26) {
           tree = t
@@ -291,13 +299,14 @@ export default function Animals({
           phase: rnd() * 6,
         })
       }
-      setFlocks((f) => [...f, { id: nextId.current++, born: now, birds }])
+      setFlocks((f) => [...f, { id: nextId.current++, age: 0, birds }])
     }, 700)
     return () => window.clearInterval(id)
-  }, [trees, rnd])
+  }, [rnd, active])
 
   // behaviour: the herd grazes and drifts, looks up when you come near, and bolts away if you come closer
   useFrame((_, rawDt) => {
+    if (!active) return
     const dt = Math.min(rawDt, 0.05)
     const st = runStore.getState()
     const p = st.playerPosition
@@ -349,9 +358,29 @@ export default function Animals({
         }
         const nx = d.x + Math.sin(d.yaw) * d.speed * dt
         const nz = d.z + Math.cos(d.yaw) * d.speed * dt
-        // they don't swim off: stop at water (a fleeing deer turns along the bank)
-        if (waterAt(nx, nz) > heightAt(terrain, nx, nz) + 0.4) {
-          d.yaw += 1.2 * dt * 4
+        const half = terrain.size / 2 - 40
+        if (wet(nx, nz) || Math.abs(nx) > half || Math.abs(nz) > half) {
+          // water or the valley's edge ahead: a fleeing deer runs on along it (whichever side is dry), else stops
+          // and watches; a grazing one turns away
+          if (d.state === 2) {
+            let turned = false
+            for (const side of [1, -1]) {
+              const a = d.yaw + (side * Math.PI) / 2
+              const tx = d.x + Math.sin(a) * 6
+              const tz = d.z + Math.cos(a) * 6
+              if (!wet(tx, tz) && Math.abs(tx) < half && Math.abs(tz) < half) {
+                d.fleeX = d.x + Math.sin(a) * 80
+                d.fleeZ = d.z + Math.cos(a) * 80
+                d.yaw = a
+                turned = true
+                break
+              }
+            }
+            if (!turned) {
+              d.fleeX = d.x
+              d.fleeZ = d.z
+            }
+          } else d.yaw += Math.PI * 0.6
         } else {
           d.x = nx
           d.z = nz
@@ -361,6 +390,7 @@ export default function Animals({
       }
     }
     for (const f of flocksRef.current) {
+      f.age += dt
       for (const b of f.birds) {
         b.x += b.vx * dt
         b.y += b.vy * dt

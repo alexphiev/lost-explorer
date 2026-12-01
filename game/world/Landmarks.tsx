@@ -8,7 +8,7 @@ import { makeRng } from '@/game/core/rng'
 import type { Line, Traces as TracesData } from '@/game/core/traces'
 import * as THREE from 'three/webgpu'
 import { useFrame } from '@react-three/fiber'
-import { CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
+import { BallCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
 import type { Anchor } from '@/game/core/placement'
 import type { ClueKind, GoalKind } from '@/game/core/goals'
 
@@ -709,6 +709,15 @@ export function GrMarks({ spots }: { spots: GrMarkSpot[] }) {
  * Level 1's end: a stone house, roof half caved in, door open toward local +z. Inside, what he left: a rolled
  * sleeping bag, a mess tin, a photo on the wall, and on the table his compass on a sheet of paper. You can walk in.
  */
+const GABLE = (() => {
+  const sh = new THREE.Shape()
+  sh.moveTo(-3, 0)
+  sh.lineTo(0, 1.4)
+  sh.lineTo(3, 0)
+  sh.closePath()
+  return new THREE.ExtrudeGeometry(sh, { depth: 0.45, bevelEnabled: false })
+})()
+
 function AbandonedHouse() {
   const wall = '#8b857a'
   const W = 6
@@ -734,10 +743,14 @@ function AbandonedHouse() {
           <CuboidCollider args={[w / 2, h / 2, d / 2]} position={[x, y, z]} />
         </group>
       ))}
-      {/* gables */}
+      {/* a stone plinth: no gap under the walls on sloping ground */}
+      <mesh position={[0, -0.4, 0]} receiveShadow>
+        <boxGeometry args={[W + 0.3, 0.9, D + 0.3]} />
+        <meshLambertMaterial color="#7d776c" flatShading />
+      </mesh>
+      {/* gables: triangles on the front and back walls (the front one above the door) */}
       {[-D / 2, D / 2].map((z, i) => (
-        <mesh key={i} position={[0, H, z]} scale={[W / 2, 1.4, 1]} rotation={[0, 0, Math.PI / 4]}>
-          <boxGeometry args={[1.41, 1.41, T]} />
+        <mesh key={i} position={[0, H, z - T / 2]} geometry={GABLE}>
           <meshLambertMaterial color={wall} flatShading />
         </mesh>
       ))}
@@ -802,10 +815,13 @@ function TrailClosed() {
   return (
     <>
       {[[-1.6, 0.5, -2.2, 0.9], [0.4, 0.7, -2.8, 1.2], [2.2, 0.45, -2, 0.8], [-0.4, 0.35, -1.6, 0.6]].map(([x, y, z, r], i) => (
-        <mesh key={i} position={[x, y, z]} castShadow receiveShadow>
-          <dodecahedronGeometry args={[r, 0]} />
-          <meshLambertMaterial color={i % 2 ? '#7d776c' : STONE} flatShading />
-        </mesh>
+        <group key={i}>
+          <mesh position={[x, y, z]} castShadow receiveShadow>
+            <dodecahedronGeometry args={[r, 0]} />
+            <meshLambertMaterial color={i % 2 ? '#7d776c' : STONE} flatShading />
+          </mesh>
+          <BallCollider args={[r * 0.85]} position={[x, y, z]} />
+        </group>
       ))}
       {[-1.5, 1.5].map((x, i) => (
         <mesh key={i} position={[x, 0.55, 0]} castShadow>
@@ -838,9 +854,9 @@ function TrailClosed() {
 }
 
 /** Inside level 1's ruin: a cold hearth, his camping stove, and (until taken) the fire steel under it. */
-export function RuinCamp({ at, steel }: { at: { x: number; y: number; z: number }; steel: boolean }) {
+export function RuinCamp({ at, steel }: { at: { x: number; y: number; z: number; rotation: number }; steel: boolean }) {
   return (
-    <group position={[at.x, at.y, at.z]}>
+    <group position={[at.x, at.y, at.z]} rotation={[0, at.rotation, 0]}>
       <group position={[-0.8, 0, -0.6]}>
         <Stones ring />
       </group>

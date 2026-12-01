@@ -34,6 +34,8 @@ export interface Valley {
   bezel?: number
   /** level 1: the ruin where he slept, a little off the GR (his stove, and the fire steel: a side quest) */
   ruin?: Point
+  /** a fire needs the fire steel in this level (it can be found here) */
+  fireSteel: boolean
   /** what grows where (scenery) */
   ecology: Ecology
   /** named features drawn on the map once seen: summits and lakes */
@@ -52,6 +54,8 @@ export interface Clue extends Point {
   bearing: number
   /** a trail post whose arrow has snapped off: it gives no direction */
   broken?: boolean
+  /** degrees: which way the prop faces, when not `bearing` (the closure barrier stands across the trail) */
+  facing?: number
 }
 
 export interface Landmark {
@@ -237,9 +241,12 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   const cell = map.size / map.segments
   const index = (x: number, z: number) => Math.round((z + map.size / 2) / cell) * n + Math.round((x + map.size / 2) / cell)
   const site = { field, map, ok, index }
-  let goal = (spec.bearing ? placeOnBearing(site, spec) : null) ?? placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
+  // bearing levels (the goal is a boat on the big river): the spot is chosen for its straight line from the start
+  const onBearingGoal = spec.bearing && spec.goal === 'boat' ? placeOnBearing(site, spec) : null
+  const onBearing = !!onBearingGoal
+  let goal = onBearingGoal ?? placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
   const trail = spec.trail ? layTrail(site, goal, seed) : undefined
-  const clues = trail ? waymarks(site, trail) : placeClues(site, seed, spec, goal, parent, !!spec.bearing)
+  const clues = trail ? waymarks(site, trail) : placeClues(site, seed, spec, goal, parent, onBearing)
   // level 1: the GR doesn't lead to the end. It runs on to a closure; the house is off the trail, reached from
   // the post whose arrow he cut (his boot prints) or from the closure's missing-person notice
   if (trail && spec.goal === 'house') {
@@ -250,9 +257,12 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
     }
   }
   const ruin = trail && spec.goal === 'house' ? placeRuin(site, seed, trail) : undefined
-  const bezel = spec.bearing ? Math.round(bearingOf(goal.x, goal.z)) : undefined
-  const intro = spec.intro?.replace('{bezel}', String(bezel ?? ''))
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  // camps need the fire steel only where the level offers one (until items carry over from level to level)
+  const fireSteel = !!spec.sides?.some((x) => x.id === 'firesteel')
+  // the bezel only if the goal really was chosen on a bearing (else no bearing at all)
+  const bezel = onBearing ? Math.round(bearingOf(goal.x, goal.z)) % 360 : undefined
+  const intro = spec.intro?.replaceAll('{bezel}', String(bezel ?? ''))
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**
@@ -384,7 +394,7 @@ function hideHouse(s: SiteInfo, seed: string, trail: Point[], clues: Clue[]): { 
   const cut = clues[k]
   const rng = makeRng(seed, 'house')
   const bearingTo = (a: Point, b: Point) => ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360
-  let best: { x: number; z: number; score: number } | null = null
+  const spots: { x: number; z: number; score: number }[] = []
   for (let t = 0; t < 400; t++) {
     const a = rng() * Math.PI * 2
     const r = 200 + rng() * 250
@@ -398,23 +408,33 @@ function hideHouse(s: SiteInfo, seed: string, trail: Point[], clues: Clue[]): { 
     if (near < 150) continue
     // tucked away: lower than its surroundings scores higher (a hollow, not a ridge top)
     const around = [0, 1, 2, 3].reduce((m, q) => m + s.field.height(x + Math.cos(q * 1.57) * 40, z + Math.sin(q * 1.57) * 40), 0) / 4
-    const score = around - s.field.height(x, z) + rng() * 4
-    if (!best || score > best.score) best = { x, z, score }
+    spots.push({ x, z, score: around - s.field.height(x, z) + rng() * 4 })
   }
-  if (!best) return null
-  const path = easiestPath(s.field, s.map, cut, best)
-  if (!path || path.length < 6) return null
+  // the best hollow that can actually be walked to from the cut post (try the top few)
+  spots.sort((a, b) => b.score - a.score)
+  let best: { x: number; z: number } | null = null
+  let path: Point[] | null = null
+  for (const c of spots.slice(0, 8)) {
+    path = easiestPath(s.field, s.map, cut, c)
+    if (path && path.length >= 6) {
+      best = c
+      break
+    }
+  }
+  if (!best || !path) return null
   // his prints: one ~25 m from the post (seen when you look around it), one around two thirds of the way
   const at = (f: number) => path[Math.min(path.length - 2, Math.max(1, Math.round(f * (path.length - 1))))]
   const p1 = path.find((p) => Math.hypot(p.x - cut.x, p.z - cut.z) > 22) ?? at(0.2)
   const p2 = at(0.65)
   const prints: Clue[] = [
     { kind: 'footprints', x: p1.x, z: p1.z, bearing: bearingTo(p1, p2) },
-    { kind: 'footprints', x: p2.x, z: p2.z, bearing: bearingTo(p2, best) },
+    { kind: 'footprints', x: p2.x, z: p2.z, bearing: bearingTo(p2, best!) },
   ]
   // the closure at the trail's end
   const end = trail[trail.length - 1]
-  const notice: Clue = { kind: 'notice', x: end.x, z: end.z, bearing: bearingTo(end, best) }
+  const before = trail[Math.max(0, trail.length - 6)]
+  // the text points to the house; the barrier itself stands across the trail
+  const notice: Clue = { kind: 'notice', x: end.x, z: end.z, bearing: bearingTo(end, best!), facing: (bearingTo(before, end) + 90) % 360 }
   const house: Goal = { kind: 'house', x: best.x, z: best.z, rotation: Math.atan2(cut.x - best.x, cut.z - best.z) }
   return { house, clues: [...prints, notice] }
 }
@@ -431,6 +451,7 @@ function placeRuin(s: SiteInfo, seed: string, trail: Point[]): Point | undefined
     const along = (rng() - 0.5) * 60
     const x = a.x + ((b.x - a.x) / l) * along - ((b.z - a.z) / l) * side
     const z = a.z + ((b.z - a.z) / l) * along + ((b.x - a.x) / l) * side
+    if (Math.abs(x) > s.map.size / 2 - 100 || Math.abs(z) > s.map.size / 2 - 100) continue
     if (standable(s, x, z, 0.25) && s.ok[s.index(x, z)]) return { x, z }
   }
   return undefined
@@ -621,7 +642,7 @@ function placeClues(s: SiteInfo, seed: string, spec: LevelSpec, goal: Goal, pare
   const route: Point[] = []
   if (onLine) {
     // bearing levels: his traces lie on the bearing line itself (he followed it), not on the easy way round
-    const steps = Math.ceil(Math.hypot(goal.x, goal.z) / 10)
+    const steps = Math.max(1, Math.ceil(Math.hypot(goal.x, goal.z) / 10))
     for (let k = steps; k >= 0; k--) route.push({ x: (goal.x * k) / steps, z: (goal.z * k) / steps })
   } else {
     for (let i = s.index(goal.x, goal.z); i >= 0 && route.length < n * n; i = parent[i]) {
@@ -650,6 +671,18 @@ function placeClues(s: SiteInfo, seed: string, spec: LevelSpec, goal: Goal, pare
       if (h > bestH) {
         bestH = h
         spot = { x, z }
+      }
+    }
+    // nothing dry and walkable close by (a line through bogs and water): look farther, never in the water
+    for (let r = 120; bestH === -Infinity && r <= 300; r += 30) {
+      for (let a = 0; a < 16; a++) {
+        const x = p.x + Math.cos((a / 16) * Math.PI * 2) * r
+        const z = p.z + Math.sin((a / 16) * Math.PI * 2) * r
+        if (standable(s, x, z, 0.5)) {
+          spot = { x, z }
+          bestH = 0
+          break
+        }
       }
     }
     spots.push(spot)
