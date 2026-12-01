@@ -67,7 +67,7 @@ export interface Stop {
 }
 
 /** A point of interest the player has discovered, pinned on the map. */
-export type MarkKind = 'camp' | 'view' | 'berries' | 'smoke' | 'cliff' | 'scrub' | 'water' | 'village' | 'clue' | 'light'
+export type MarkKind = 'camp' | 'view' | 'berries' | 'smoke' | 'cliff' | 'scrub' | 'water' | 'village' | 'clue' | 'light' | 'ruin'
 export interface Mark {
   kind: MarkKind
   x: number
@@ -92,6 +92,7 @@ const MARK_LABEL: Record<MarkKind, string> = {
   village: 'Village',
   clue: 'Clue',
   light: 'A light in the dark',
+  ruin: 'Ruin',
 }
 
 /** Pin a mark, unless one of the same kind is already close by. */
@@ -134,6 +135,8 @@ export interface RunState {
   reserve?: number
   /** game hours spent resting at camps: they move the clock but don't count against the time limit */
   rested?: number
+  /** what you carry that you found on the way (side quests): 'firesteel', … */
+  items?: string[]
   /** the level's clock (see LevelTime): start hour, game seconds per real second, real-minute limit */
   start: number
   scale: number
@@ -233,16 +236,17 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
     found = [...found, i]
     if (c.broken) {
       marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: 'Broken trail post', day: s.day, hour, clue: c.kind }]
-      lines.push('A trail post with the red and white mark, but its arrow has snapped off and lies in the grass at its foot. Which way now? You’ll have to read the land and find the next mark yourself.')
+      lines.push('A trail post with the red and white mark, its arrow lying in the grass at its foot. Not snapped: cut clean, with a knife. Someone wanted the trail to end here.')
       return
     }
     marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: def.name, day: s.day, hour, clue: c.kind, bearing: c.bearing }]
     lines.push(def.text.replace('{dir}', compassName(c.bearing)))
   })
-  const goalSeen = s.goalSeen || Math.hypot(v.goal.x - x, v.goal.z - z) < GOAL_NEAR
+  // the abandoned house hides in a hollow off the trail: it shows on the map only once you are close
+  const goalSeen = s.goalSeen || Math.hypot(v.goal.x - x, v.goal.z - z) < (v.goal.kind === 'house' ? 100 : GOAL_NEAR)
   // the goal is lit at night: seen from far, in line of sight
   let lightSeen = !!s.lightSeen
-  if (night && !lightSeen) {
+  if (night && !lightSeen && GOALS[v.goal.kind].light) {
     const d = Math.hypot(v.goal.x - x, v.goal.z - z)
     if (d < GOAL_LIGHT_RANGE && inSight(v, x, z, eye, v.goal.x, v.goal.z, 4) && seen(v.goal.x, v.goal.z, d, 4)) {
       lightSeen = true
@@ -537,6 +541,12 @@ export function observe(v: Valley, s: RunState, x: number, z: number, eye: numbe
   if (!spotted.lines.length) return { state: spotted.state === s ? s : spotted.state, lines: [] }
   const stop: Stop = { kind: 'clue', message: spotted.lines.join(' ') }
   return { state: { ...spotted.state, log: [...spotted.state.log, stop] }, lines: spotted.lines }
+}
+
+/** Found something worth keeping (side quest): into the bag, pinned on the map, told in the journal. */
+export function takeItem(s: RunState, item: string, x: number, z: number, mark: MarkKind, label: string, message: string): RunState {
+  if (s.items?.includes(item)) return s
+  return { ...s, items: [...(s.items ?? []), item], marks: addMark(s, mark, x, z, label), log: [...s.log, { kind: 'clue', message }] }
 }
 
 export const BERRY_ENERGY = 20

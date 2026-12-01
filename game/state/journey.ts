@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { runStore } from './run'
-import { BERRY_ENERGY, BERRY_RESERVE, eatBerries, campRest, checkEnd, climb, explore, hoursUsed, limitHours, makeCamp, newRun, observe, type RunState } from '@/game/core/travel'
+import { takeItem, type MarkKind, BERRY_ENERGY, BERRY_RESERVE, eatBerries, campRest, checkEnd, climb, explore, hoursUsed, limitHours, makeCamp, newRun, observe, type RunState } from '@/game/core/travel'
 import { generateValley, type Point, type Valley } from '@/game/core/valley'
 import type { Best, SavedRun } from './save'
 import { levelById } from '@/game/core/levels'
@@ -37,6 +37,8 @@ interface Journey {
   enterScene: () => void
   /** Ate berry bush `i` at tile-local (x, z) (+energy goes through runStore.fatigue). */
   eat: (i: number, localX: number, localZ: number) => void
+  /** Found an item (side quest) at tile-local (x, z): into the bag, pinned on the map, told in the journal. */
+  take: (item: string, localX: number, localZ: number, mark: MarkKind, label: string, message: string) => void
   /** At the camp, on foot: settle what the scene spent so far, then rest a while (a few minutes pass on the clock). */
   campRest: (localX: number, localZ: number, seconds: number) => void
   /** Pitch (spot given) or pack up (null) the camp at tile-local (x, z). */
@@ -130,6 +132,11 @@ export const useJourney = create<Journey>((set, get) => ({
     if (!spot) return set({ run: { ...run, camp: null } })
     const camp = { x: sceneCenter.x + spot.x, z: sceneCenter.z + spot.z, quality: spot.quality, fire: spot.fire }
     set({ run: makeCamp(run, camp, spot.verdict) })
+  },
+  take: (item, localX, localZ, mark, label, message) => {
+    const { run, sceneCenter } = get()
+    if (!run || !sceneCenter || run.items?.includes(item)) return
+    set({ run: takeItem(run, item, sceneCenter.x + localX, sceneCenter.z + localZ, mark, label, message) })
   },
   eat: (i, localX, localZ) => {
     const { run, sceneCenter } = get()

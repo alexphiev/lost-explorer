@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useClock, useJourney } from '@/game/state/journey'
 import { HURT, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
-import { levelById, LEVELS } from '@/game/core/levels'
+import { completion, levelById, LEVELS } from '@/game/core/levels'
 import { MAP_SIZE } from '@/game/core/valley'
 import { FOG_UNSEEN, fogAt } from '@/game/core/viewshed'
-import { GOALS } from '@/game/core/goals'
+import { CLUES, GOALS } from '@/game/core/goals'
 import { randomSeed } from '@/game/core/rng'
 import { formatDuration } from '@/game/state/save'
 import { renderEcology, renderMap } from './renderMap'
@@ -287,6 +287,35 @@ export default function MapView() {
   const legend = (Object.keys(MARKER_NAME) as MarkerKind[]).filter((kd) => seenKinds.has(kd) && kd !== 'village')
   if (goalSeen && valley.goal.kind === 'village') legend.push('village')
   const cluesFound = run.found?.length ?? 0
+  // the level's score: his traces are the story clues (not the plain GR posts)
+  const done = lv
+    ? completion(
+        lv.spec,
+        run.items ?? [],
+        (() => {
+          // grouped by name (two boot prints count as one line, 1/2); the cut post and the closure notice are two
+          // ways to the same discovery (how he left the trail): either one counts
+          const groups = new Map<string, { name: string; found: number; of: number }>()
+          const either = { name: 'Where he left the trail', found: 0, of: 1 }
+          valley.clues.forEach((c, i) => {
+            if (c.kind === 'waymark' && !c.broken) return
+            const seen = run.found?.includes(i) ?? false
+            if (c.broken || c.kind === 'notice') {
+              if (seen) either.found = 1
+              groups.set(either.name, either)
+              return
+            }
+            const name = CLUES[c.kind].name
+            const g = groups.get(name) ?? { name, found: 0, of: 0 }
+            g.of++
+            if (seen) g.found++
+            groups.set(name, g)
+          })
+          return [...groups.values()]
+        })(),
+        run.status === 'won',
+      )
+    : null
   const record = result && (!result.previous || result.time.seconds < result.previous.seconds)
 
   return (
@@ -419,6 +448,48 @@ export default function MapView() {
             <p className="mb-4 italic opacity-80">
               {run.status === 'won' ? goal.found : 'Nobody is looking for you here any more.'}
             </p>
+            {run.status === 'won' && goal.note && (
+              // his note: handwriting on a scrap of paper, then your answer
+              <div className="mb-4">
+                <div
+                  className="mx-auto mb-3 max-w-xs -rotate-1 rounded-sm bg-[#f4efe2] px-5 py-4 text-left text-lg leading-snug text-[#2b2a33] shadow-md"
+                  style={{ fontFamily: '"Segoe Script", "Bradley Hand", "Comic Sans MS", cursive' }}
+                >
+                  {goal.note.map((l, i) => (
+                    <div key={i}>{l}</div>
+                  ))}
+                </div>
+                {goal.reply && <p className="font-serif text-lg font-bold">{goal.reply}</p>}
+                {goal.reward && <p className="mt-2 text-sm">You take: <b>{goal.reward}</b></p>}
+              </div>
+            )}
+            {done && run.status === 'won' && (
+              // what you found by name; what you missed only as a count (something was there, not where)
+              <div className="mb-4 rounded bg-[#3b2a1a]/10 p-3 text-left text-sm">
+                {(
+                  [
+                    ['Side quests', done.sides],
+                    ['His traces', done.traces],
+                  ] as const
+                ).map(([label, l]) => {
+                  if (!l.length) return null
+                  const missed = l.reduce((a, x) => a + x.of - x.found, 0)
+                  return (
+                    <div key={label} className="mb-1">
+                      <span className="text-xs uppercase opacity-60">{label} </span>
+                      {l.filter((x) => x.found > 0).map((x, i) => (
+                        <span key={i} className="mr-2">
+                          ▣ {x.name}
+                          {x.of > 1 ? ` ${x.found}/${x.of}` : ''}
+                        </span>
+                      ))}
+                      {missed > 0 && <span className="opacity-60">▢ {missed} missed</span>}
+                    </div>
+                  )
+                })}
+                <div className="mt-2 text-center text-2xl font-bold">{done.percent} %</div>
+              </div>
+            )}
             <div className="mb-4 grid grid-cols-3 gap-2 text-sm">
               <div className="rounded bg-[#3b2a1a]/10 p-2">
                 <div className="text-xs uppercase opacity-60">Time</div>

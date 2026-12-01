@@ -16,6 +16,10 @@ export interface LevelSpec {
   geography?: Geography
   /** the clock: when the level starts, how fast time runs, and when it is lost */
   time?: LevelTime
+  /** false: no compass yet (level 1: you find his at the end) */
+  compass?: boolean
+  /** side quests: what can be found on the way (not needed to finish), by item id */
+  sides?: { id: string; name: string }[]
 }
 
 /**
@@ -52,13 +56,16 @@ export const LEVELS: Level[] = [
     id: 1,
     name: 'First Light',
     seed: 'bearing-01-first-light',
-    blurb: 'A hiking trail crosses this valley. Find its red and white marks and follow them to the village.',
+    blurb: 'A long-distance trail, red and white marks, a valley. You follow the GR, as planned.',
     spec: {
-      goal: 'village',
+      // the GR runs to a closure (rockfall) at ~600–800 m; the level ends off the trail, at an abandoned house
+      goal: 'house',
       distance: [600, 800],
       clues: [],
       trail: true,
-      intro: 'A long-distance hiking trail (a GR) crosses this valley down to the village. Find it, then follow its red and white marks.',
+      compass: false,
+      sides: [{ id: 'firesteel', name: 'Fire steel' }],
+      intro: 'You follow the GR, as planned. Find its red and white marks.',
       // a clear morning, no time limit: learn to walk, climb and read the land
       time: { start: 8.5 },
     },
@@ -132,3 +139,21 @@ export const LEVELS: Level[] = [
 ]
 
 export const levelById = (id: number): Level | undefined => LEVELS.find((l) => l.id === id)
+
+/**
+ * End-of-level completion: 0 % when the level is lost. Otherwise reaching the end is half, the rest shared
+ * between the categories the level has (side quests 30, his traces 20, renormalised when one is empty). Traces
+ * come grouped: `of` > 1 counts several (two boot prints), `found` how many of them.
+ */
+export function completion(spec: LevelSpec, items: string[], traces: { name: string; found: number; of: number }[], won: boolean) {
+  const sides = (spec.sides ?? []).map((s) => ({ name: s.name, found: items.includes(s.id) ? 1 : 0, of: 1 }))
+  const parts = [
+    { w: 30, l: sides },
+    { w: 20, l: traces },
+  ].filter((p) => p.l.length)
+  const wSum = parts.reduce((a, p) => a + p.w, 0)
+  const ratio = (l: { found: number; of: number }[]) => l.reduce((a, x) => a + x.found, 0) / l.reduce((a, x) => a + x.of, 0)
+  const rest = parts.reduce((a, p) => a + (wSum ? (50 * p.w * ratio(p.l)) / wSum : 0), 0)
+  const percent = won ? Math.round(50 + (parts.length ? rest : 50)) : 0
+  return { sides, traces, percent }
+}
