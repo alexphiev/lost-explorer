@@ -112,6 +112,7 @@ const HARD_LANDING = 2.6 // m dropped below where the jump / fall started
 const LOG_TRIP_CHANCE = 0.4 // per log run across
 const WET_SLIP_RATE = 0.5 // per second running through a stream
 const FALL_SAFE = 1.2 // s after getting up before you can trip again
+const DEAD_T = [0.55, 0.5, 0.7, 1] // fall t where each fall kind lies still (trip, crumple, tumble, collapse)
 const FALL_HURT = 0.75 // every fall hurts this share of its nominal damage (tuned down: falls were too punishing)
 
 type Mode = 'ground' | 'climb' | 'mantle' | 'swim' | 'fallen'
@@ -369,6 +370,7 @@ export default function Player({
     safeT: 0,
     prevHv: 0,
     steepTime: 0,
+    dead: false, // out of health: down for good
     climbDownT: 0, // s: just went over the edge to climb down (no exit back onto the lip yet)
     downX: 0, // the way you walked over the edge (horizontal unit vector)
     downZ: 0,
@@ -544,6 +546,7 @@ export default function Player({
     }
     function toGround() {
       if (g.mode === 'ground') return
+      g.climbDownT = 0
       e!.collider?.setCollisionGroups(COLLIDE_ALL)
       if (debugLog) console.info(`[mode] ${g.mode} → ground (grip ${g.grip.toFixed(2)}) P.y ${P.y.toFixed(2)} ground ${hC.toFixed(2)} water ${water.toFixed(2)} climbY ${g.climbY.toFixed(2)} upDown ${upDown}`)
       if (g.mode === 'fallen') {
@@ -579,17 +582,21 @@ export default function Player({
 
     // ================= modes =================
     // out of health: collapse where you are and stay down (the scene shows the end a moment later)
-    if (hp <= 0 && !(g.mode === 'fallen' && g.fallKind === 3)) {
-      if (g.mode !== 'fallen') toCustom('fallen')
+    // a fall that kills goes on to its lying pose and stays there; otherwise the explorer collapses where he stands
+    if (hp <= 0 && !g.dead) {
+      g.dead = true
       e.collider?.setCollisionGroups(COLLIDE_ALL)
-      g.fallKind = 3
-      g.fallT = 0
-      g.fallDur = 1.6
-      g.fallVx = 0
-      g.fallVz = 0
-      g.fallGround = -Infinity
-      g.fallX = P.x
-      g.fallZ = P.z
+      if (g.mode !== 'fallen') {
+        toCustom('fallen')
+        g.fallKind = 3
+        g.fallT = 0
+        g.fallDur = 1.6
+        g.fallVx = 0
+        g.fallVz = 0
+        g.fallGround = -Infinity
+        g.fallX = P.x
+        g.fallZ = P.z
+      }
       g.fallMsg = 'You can’t go on.'
     }
     let climbSteep = 0
@@ -725,6 +732,7 @@ export default function Player({
     }
 
     function startFall(kind: number, damage: number, vx: number, vz: number, msg: string) {
+      if (g.dead) return
       const grounded = e!.isOnGround
       toCustom('fallen')
       g.fallKind = kind
@@ -777,8 +785,13 @@ export default function Player({
         const wl = Math.hypot(wx, wz)
         const along = wl > 1e-3 ? (wx * ux + wz * uz) / wl : 0
         const side = wl > 1e-3 ? (wx * uz - wz * ux) / wl : 0
-        const cUp = Math.abs(along) > 0.38 ? Math.sign(along) : 0
-        const cSide = Math.abs(side) > 0.38 ? Math.sign(side) : 0
+        // the two axes snap like arrow keys; together they share one speed (no faster diagonal)
+        let cUp = Math.abs(along) > 0.38 ? Math.sign(along) : 0
+        let cSide = Math.abs(side) > 0.38 ? Math.sign(side) : 0
+        if (cUp && cSide) {
+          cUp *= Math.SQRT1_2
+          cSide *= Math.SQRT1_2
+        }
         g.climbDownT = Math.max(0, g.climbDownT - dt)
         // up the slope along the surface, sideways along the contour (left = up × facing)
         const cosT = Math.cos(theta)
@@ -787,6 +800,9 @@ export default function Player({
         let vz = (uz * cosT * cUp - ux * cSide) * speed
         let vy = sinT * cUp * speed
         // still on the lip (gentle ground, gradient meaningless): step back over the edge the way you were walking
+        // pushing back up while still on the lip: changed your mind, stay on top
+        // (measured against the way you walked over the edge: the lip's own gradient is meaningless)
+        if (g.climbDownT > 0 && theta < CLIMB_EXIT_ANGLE && wl > 1e-3 && (wx * g.downX + wz * g.downZ) / wl < -0.38) g.climbDownT = 0
         const onLip = g.climbDownT > 0 && theta < CLIMB_EXIT_ANGLE
         if (onLip) {
           vx = g.downX * 1.2
@@ -795,7 +811,7 @@ export default function Player({
         }
         // stay against the wall: spring toward the surface height only (no push into the slope: you move only with input)
         vy += follow(hC + ROOT_TO_FEET + 0.25 * (1 / cosT - 1) - P.y, 0.4)
-        moving = anyMove ? 1 : 0
+        moving = anyMove || onLip ? 1 : 0 // on the lip the legs step over the edge even without input
         g.phase += (Math.hypot(vx, vy, vz) * dt * moving) / 0.9
         const faceYaw = onLip ? Math.atan2(-g.downX, -g.downZ) : Math.atan2(ux, uz)
         g.yaw = damp(g.yaw, g.yaw + wrapAngle(faceYaw - g.yaw), 8, dt)
@@ -900,7 +916,8 @@ export default function Player({
     }
 
     if (g.mode === 'fallen') {
-      g.fallT = Math.min(1, g.fallT + dt / g.fallDur)
+      // dead: each fall stops on its lying-down key (trip: face down, crumple: on the knees, tumble: sprawled)
+      g.fallT = Math.min(g.dead ? DEAD_T[g.fallKind] : 1, g.fallT + dt / g.fallDur)
       // skid to a stop along the ground (or bounce back off a trunk)
       // a tumble keeps rolling down until you sprawl, then stops short
       const brake = g.fallKind === 2 ? (g.fallT < 0.6 ? 0.9 : 6) : 3
@@ -911,8 +928,8 @@ export default function Player({
       const gy = Math.max(hC, g.fallGround) + ROOT_TO_FEET
       setBody(g.fallVx, clamp(follow(gy - P.y, 0.5), -6, 2), g.fallVz, g.yaw)
       prompt = g.fallMsg
-      if (g.fallKind === 3) {
-        // dead: never gets up
+      if (g.dead) {
+        // never gets up
       } else if (water - hC > SWIM_DEPTH) toCustom('swim')
       else if (g.fallT >= 1) toGround()
     }
@@ -1167,7 +1184,7 @@ export default function Player({
     }
 
     if (hardDrop > HARD_LANDING) {
-      // hard landing: −5 at 2 m, rising steeply (≈ −30 at 6 m, −60 at 8 m)
+      // hard landing (after FALL_HURT): −3 at 2.6 m, rising steeply (≈ −13 at 6 m, −29 at 8 m)
       const over = hardDrop - HARD_LANDING
       startFall(1, 4 + 1.2 * over * over, 0, 0, hardDrop > 8 ? 'A terrible fall. Something cracks as you hit the ground' : hardDrop > 4.5 ? 'You land hard and crumple' : 'You land badly and fall')
     }
