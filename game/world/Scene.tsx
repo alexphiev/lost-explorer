@@ -298,7 +298,8 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         if (ruin) tr.ruins.push({ x: ruin.x, y: heightAt(terrain, ruin.x, ruin.z), z: ruin.z, rotation: 0.6 })
         return tr
       })(),
-      ruin: ruin ? { x: ruin.x, y: heightAt(terrain, ruin.x, ruin.z), z: ruin.z } : null,
+      // the camp props turn with the ruin's walls
+      ruin: ruin ? { x: ruin.x, y: heightAt(terrain, ruin.x, ruin.z), z: ruin.z, rotation: 0.6 } : null,
       vegetation,
       berries: placeBerries(terrain, valley.field, valley.seed),
       // a tall dead tree on every summit in the world: landmarks to aim for
@@ -308,7 +309,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       houses: valley.goal.kind === 'village' ? placeVillage(terrain, valley.field, valley.seed, valley.village.x, valley.village.z) : [],
       goal: valley.goal.kind === 'village' ? null : anchorIn(terrain, valley.goal.x, valley.goal.z, valley.goal.rotation),
       clues: valley.clues.flatMap((c) => {
-        const at = anchorIn(terrain, c.x, c.z, Math.PI / 2 - (c.bearing * Math.PI) / 180, 5)
+        const at = anchorIn(terrain, c.x, c.z, Math.PI / 2 - ((c.facing ?? c.bearing) * Math.PI) / 180, 5)
         return at ? [{ kind: c.kind, at, broken: !!c.broken }] : []
       }),
       spawn: [at.x, heightAt(terrain, at.x, at.z) + 1.2, at.z] as [number, number, number],
@@ -360,9 +361,16 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   // game clock shown in the HUD (not in the frame loop)
   // walking up to the goal ends the level
   useEffect(() => {
-    const gx = valley.village.x - world.terrain.centerX
-    const gz = valley.village.z - world.terrain.centerZ
-    const reach = valley.goal.kind === 'village' ? 60 : valley.goal.kind === 'house' ? 2.6 : 12 // the house: walk in, to the table
+    let reach = valley.goal.kind === 'village' ? 60 : 12
+    let gx = valley.village.x - world.terrain.centerX
+    let gz = valley.village.z - world.terrain.centerZ
+    if (valley.goal.kind === 'house') {
+      // walk in, up to the table (house-local (−0.9, −1.2), turned with the house)
+      const r = valley.goal.rotation
+      gx += -0.9 * Math.cos(r) + -1.2 * Math.sin(r)
+      gz += 0.9 * Math.sin(r) + -1.2 * Math.cos(r)
+      reach = 1.5
+    }
     if (!active || !ready) return
     let last = performance.now()
     const id = setInterval(() => {
@@ -416,11 +424,13 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       const lines = observe(p.x, p.z, 1.7 + above, h >= NIGHTFALL || h < DAY_START, h)
       // level 1's ruin: his stove by the hearth, and a fire steel under it (side quest)
       const items = useJourney.getState().run?.items ?? []
+      let tookSteel = false
       if (world.ruin && !items.includes('firesteel') && Math.hypot(world.ruin.x - p.x, world.ruin.z - p.z) < 3) {
         const msg = 'A ruined shepherd’s hut. By the hearth, a camping stove: recent, cold. Someone slept here not long ago. Tucked under it, a fire steel. You take it: your camps can have a fire now.'
         take('firesteel', world.ruin.x, world.ruin.z, 'ruin', 'Ruin: his stove', msg)
         setToast(msg)
         toastUntil = performance.now() + 10000
+        tookSteel = true
       }
       // berries within reach are eaten on the way
       const eaten = useJourney.getState().run?.eaten ?? []
@@ -430,7 +440,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           setToast(`A bush heavy with berries: +${BERRY_ENERGY} energy.`)
         }
       })
-      if (lines.length) {
+      if (lines.length && !tookSteel) {
         setToast(`Clue, pinned on your map: ${lines.join(' ')}`)
         toastUntil = performance.now() + 9000
       } else if (toastUntil && performance.now() > toastUntil) {
@@ -484,7 +494,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         const spot = campSpot(world.terrain, valley.field, [v.conifers, v.broadleaves], v.rocks, p.x, p.z)
         if (!spot.ok) return setToast(spot.refusal ?? 'Not here.')
         // wood isn't enough: a fire needs the fire steel (level 1's ruin)
-        const lighter = useJourney.getState().run?.items?.includes('firesteel') ?? false
+        const lighter = !valley.fireSteel || (useJourney.getState().run?.items?.includes('firesteel') ?? false)
         const fire = spot.fire && lighter
         const quality = spot.fire && !lighter ? Math.max(0, spot.quality - 0.25) : spot.quality
         const notes = spot.notes.map((n) => (n === 'a fire' && !lighter ? 'wood, but nothing to light it' : n))
