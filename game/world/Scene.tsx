@@ -283,17 +283,23 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     if (!active) return
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
+      if (e.repeat) return
       if (k === 't' && has('torch')) runStore.setState({ torch: !runStore.getState().torch })
       else if (k === 'b' && has('binoculars')) runStore.setState({ zoom: true })
     }
     const up = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === 'b') runStore.setState({ zoom: false })
     }
+    // the B key released elsewhere (map, another window) must not leave the view zoomed
+    const blur = () => runStore.setState({ zoom: false })
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
     return () => {
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+      blur()
     }
   }, [active, has])
   const [elapsed, setElapsed] = useState(0)
