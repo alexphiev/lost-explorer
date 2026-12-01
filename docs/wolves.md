@@ -79,7 +79,7 @@ ground is the core skill, and it is the realistic one.
 ## 8. Per level
 | Level | Wolves |
 |---|---|
-| 1 | none (one far howl at the very end, from the house, as night falls? only if the player stays late) |
+| 1 | none; one far howl when the note is read (end screen) |
 | 2 | howls at dusk, far, over the river: they exist |
 | 3 | territory marks and a carcass in the scree; Track/Shadow if you are out after dark |
 | 4 | none (thorns) or marks only |
@@ -95,8 +95,55 @@ ground is the core skill, and it is the realistic one.
 - Tests (by hand): a player who runs at the first growl gets a charge and is bluffed or hit once; a player who
   stands, shouts and climbs gets through without damage.
 
-## 10. Open questions for the author
-1. Shout key **Y**, torch **T**: fine?
-2. Attack damage −35 and "knocked down": too harsh or not enough?
-3. Should wolves be able to end a level (a second attack while still down)? Proposal: no.
-4. Level 1 far howl at night: keep as a teaser or keep level 1 wolf-free?
+## 10. Decisions (author, Dec 2026)
+1. Shout **Y**, torch **T** (both free today: the controls use ZQSD/WASD, Shift, Space, E, C, R, M, N).
+2. Attack: −35 health and knocked down. OK.
+3. Can wolves end a level on their own? **Open**, to decide later. Until then the rules below make a second
+   attack impossible while you are down.
+4. Level 1 ends with **one far howl** when the note is read (on the end screen, whatever the hour): the teaser.
+
+## 11. Rules made precise (review of this draft)
+**Boldness is one number for the pack, fear is per wolf.**
+- Pack boldness `B = clamp(base + acc, 0, 1)`, decided by the leader.
+  - `base` is recomputed from the situation: night 0.15, inside their territory +0.1, your health < 50 +0.15,
+    hurt by a fall in the last 2 min +0.1, running +0.25 (only while running).
+  - `acc` collects events and rates: impatience +0.02/s (capped at +0.3), standing still facing them −0.05/s,
+    shout −0.3, a bluffed charge −0.3, an attack −0.4, torch beam on any wolf −0.1/s.
+- Each wolf has a `fear` (0..1): the torch on it (+0.6/s) or a stone hitting it (+0.5) makes **that** wolf back
+  off to 25 m until its fear decays (−0.2/s); the pack's state doesn't change.
+
+**Transitions, all states covered**
+| From | Condition | To |
+|---|---|---|
+| Roam | night, you inside territory + 200 m, your scent reaches them (downwind, < 600 m) | Track |
+| Track | closer than 120 m and B > 0.25 | Shadow |
+| Track | B ≤ 0.25 | follows but stops at 40 m and waits there |
+| Shadow | closer than 50 m and B > 0.5 | Circle |
+| Shadow | B ≤ 0.5 | keeps 40–80 m, out of the light |
+| Circle | B > 0.75 and (you turn your back on the nearest wolf, or run) | Charge (by a wolf **in your view cone**, never from behind) |
+| Circle | otherwise | feints: one comes to 8 m behind you and goes back (a sound cue, never contact) |
+| Charge | you face it (within ±60° of the charging wolf) | bluff: stops at 3–5 m, B −0.3 → Circle (or Retreat if B < 0.15) |
+| Charge | you don't face it and B > 0.9 | Attack |
+| Charge | you don't face it and B ≤ 0.9 | stops at 3–5 m → Circle |
+| Attack | — | −35 health, knocked down, B −0.4, **no charge for 20 s** → Circle |
+| any | B < 0.15, dawn, fire within 15 m, scent lost | Retreat |
+| Retreat | — | **no Track again for 10 real minutes** (at most one real encounter per night) → Roam |
+
+**Climbing.** Up ≥ 2.5 m on a rock or tree they can't reach you: impatience stops (passive rates frozen) but
+shout and torch still work; if B falls under 0.15 they retreat, otherwise they give up after 5 real minutes.
+
+**Water.** They never enter water. Crossing a stream ≥ 3 m wide, or wading ≥ 10 m along one, loses your scent
+(narrow streams don't). They search from your last known point for 2 minutes, then Retreat.
+
+**Pathing.** Not straight lines: a coarse path on the map grid (the same easiest-path search as the GR, cliffs
+and water excluded), recomputed once a second.
+
+**Fire mid-encounter.** A camp can be pitched only while B < 0.5 (they keep their distance); wolves inside its
+15 m step out. A burning branch taken from a fire acts as a torch (later).
+
+**Level 6 dawn.** Time-based: they leave at 07:00. Arriving earlier at his cabin ends it too (his fire).
+
+**Den by day.** Near their den by day they wake and shadow you at 80 m; never a charge by day.
+
+**Testing.** The pack logic goes in `game/core/wolves.ts` (pure TS, no React/three) so it can be tested once
+tests are allowed (AGENTS.md: none during the MVP); until then, the hand tests of §9.
