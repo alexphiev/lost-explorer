@@ -905,6 +905,8 @@ export interface GrMarkSpot {
   h: number
   /** radians around Y: the direction the painted face looks */
   face: number
+  /** a turn sign: the bands bend up toward the new way (1 right, −1 left, as the walker sees it) */
+  turn?: number
 }
 
 /** White over red, the GR's mark, painted on whatever stands by the trail (lit like everything else). */
@@ -928,6 +930,19 @@ export function GrMarks({ spots }: { spots: GrMarkSpot[] }) {
               <boxGeometry args={[0.2, 0.06, 0.02]} />
               <meshLambertMaterial color="#c8202a" />
             </mesh>
+            {m.turn && (
+              // the turn sign: the two bands bend up at the side of the new way
+              <>
+                <mesh position={[m.turn * 0.07, 0.15, 0]}>
+                  <boxGeometry args={[0.06, 0.2, 0.02]} />
+                  <meshLambertMaterial color="#f2f2ee" />
+                </mesh>
+                <mesh position={[m.turn * 0.13, 0.12, 0]}>
+                  <boxGeometry args={[0.06, 0.25, 0.02]} />
+                  <meshLambertMaterial color="#c8202a" />
+                </mesh>
+              </>
+            )}
           </group>
         </group>
       ))}
