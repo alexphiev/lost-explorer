@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { useClock, useJourney } from '@/game/state/journey'
 import { HURT, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
 import { completion, levelById, LEVELS } from '@/game/core/levels'
@@ -11,6 +11,15 @@ import { formatDuration, loadStory, saveStory } from '@/game/state/save'
 import { ENDING, RADIO } from '@/game/core/story'
 import { renderEcology, renderMap } from './renderMap'
 import { drawMarker, MARKER_NAME, type MarkerKind } from './markers'
+
+const MAX_ZOOM = 8
+/** Screen pixels per world metre: zoom 1 fits the whole map in the screen (a margin for the bars). */
+const mapScale = (vp: { w: number; h: number }, zoom: number) => (Math.min(vp.w - 16, vp.h - 16) / MAP_SIZE) * zoom
+/** Keep the view centre on the map (you can't scroll it away). */
+const clampView = (v: { zoom: number; cx: number; cz: number }) => {
+  const lim = (MAP_SIZE / 2) * (1 - 1 / v.zoom)
+  return { zoom: v.zoom, cx: Math.max(-lim, Math.min(lim, v.cx)), cz: Math.max(-lim, Math.min(lim, v.cz)) }
+}
 
 interface Hit {
   x: number
@@ -118,7 +127,13 @@ export default function MapView() {
   const offRef = useRef<HTMLCanvasElement | null>(null)
   const hits = useRef<Hit[]>([])
   const [hover, setHover] = useState<Hit | null>(null)
-  const [size, setSize] = useState(600)
+  // the map fills the screen; `view` = zoom (1 = whole map fits) and the world point at the centre
+  const [vp, setVp] = useState({ w: 800, h: 600 })
+  const view = useRef({ zoom: 1, cx: 0, cz: 0 })
+  const [tick, redraw] = useReducer((x: number) => x + 1, 0)
+  const [journal, setJournal] = useState(false)
+  const journalOpen = useRef(false)
+  journalOpen.current = journal
   // debug: ?debug=1 then G shows the ecotope map
   const [eco, setEco] = useState(false)
   // the end screen's question answered (radio, compass): only then the next level / the end
@@ -127,11 +142,10 @@ export default function MapView() {
   useEffect(() => setAnswered(false), [runId])
 
   useEffect(() => {
-    const onResize = () => {
-      const wide = window.innerWidth >= 1024
-      const w = wide ? window.innerWidth - 420 : window.innerWidth - 24
-      setSize(Math.max(300, Math.min(860, window.innerHeight - (wide ? 120 : 150), w)))
-    }
+    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight })
+    // small screens open zoomed in on where you are (the whole map would be a stamp)
+    const run = useJourney.getState().run
+    if (run && Math.min(window.innerWidth, window.innerHeight) < 700) view.current = clampView({ zoom: 2.5, cx: run.x, cz: run.z })
     onResize()
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
@@ -155,16 +169,22 @@ export default function MapView() {
     octx.putImageData(img, 0, 0)
 
     const dpr = window.devicePixelRatio || 1
-    canvas.width = Math.round(size * dpr)
-    canvas.height = Math.round(size * dpr)
+    const { w, h } = vp
+    canvas.width = Math.round(w * dpr)
+    canvas.height = Math.round(h * dpr)
     const ctx = canvas.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(off, 0, 0, size, size)
-    const k = size / MAP_SIZE
-    const sx = (x: number) => (x + MAP_SIZE / 2) * k
-    const sz = (z: number) => (z + MAP_SIZE / 2) * k
+    // world → screen: zoomed around the view centre (markers keep their size, only the land grows)
+    const k = mapScale(vp, view.current.zoom)
+    const { cx, cz } = view.current
+    const sx = (x: number) => (x - cx) * k + w / 2
+    const sz = (z: number) => (z - cz) * k + h / 2
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'
+    ctx.fillRect(sx(-MAP_SIZE / 2) + 4, sz(-MAP_SIZE / 2) + 6, MAP_SIZE * k, MAP_SIZE * k)
+    ctx.drawImage(off, sx(-MAP_SIZE / 2), sz(-MAP_SIZE / 2), MAP_SIZE * k, MAP_SIZE * k)
     const found: Hit[] = []
     const pin = (kind: MarkerKind, x: number, z: number, label: string, sub?: string, dir?: number) => {
       drawMarker(ctx, kind, sx(x), sz(z), dir)
@@ -206,8 +226,9 @@ export default function MapView() {
     // bearing line
     if (bearing !== null) {
       const r = (bearing * Math.PI) / 180
-      const ex = px + Math.sin(r) * 300 * k
-      const ez = pz - Math.cos(r) * 300 * k
+      const len = Math.max(60, 300 * k)
+      const ex = px + Math.sin(r) * len
+      const ez = pz - Math.cos(r) * len
       ctx.strokeStyle = '#3b2a1a'
       ctx.lineWidth = 1.5
       ctx.beginPath()
@@ -243,7 +264,7 @@ export default function MapView() {
 
     // compass rose
     ctx.save()
-    ctx.translate(size - 34, 44)
+    ctx.translate(w - 40, 96)
     ctx.globalAlpha = 0.85
     ctx.beginPath()
     ctx.arc(0, 0, 22, 0, Math.PI * 2)
@@ -272,36 +293,89 @@ export default function MapView() {
     ctx.fillText('N', 0, -26 + 2)
     ctx.restore()
 
-    // scale bar: 500 m
+    // scale bar: the longest round length that fits in ~160 px
+    const bar = [50, 100, 250, 500, 1000].filter((m) => m * k <= 160).pop() ?? 50
     ctx.save()
-    ctx.translate(14, size - 18)
+    ctx.translate(16, h - 90)
+    ctx.fillStyle = 'rgba(244, 236, 216, 0.85)'
+    ctx.fillRect(-6, -18, bar * k + 12, 26)
     ctx.fillStyle = '#3b2a1a'
-    ctx.fillRect(0, 0, 500 * k, 3)
+    ctx.fillRect(0, 0, bar * k, 3)
     ctx.fillStyle = '#f4ecd8'
-    ctx.fillRect(250 * k, 0.5, 250 * k - 0.5, 2)
+    ctx.fillRect((bar / 2) * k, 0.5, (bar / 2) * k - 0.5, 2)
     ctx.fillStyle = '#3b2a1a'
     ctx.font = '11px Georgia, serif'
-    ctx.fillText('500 m', 0, -4)
+    ctx.fillText(`${bar} m`, 0, -5)
     ctx.restore()
 
     hits.current = found
-  }, [valley, run, bearing, size, eco])
+  }, [valley, run, bearing, vp, eco, tick])
 
-  const onClick = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>) => {
-      const r = e.currentTarget.getBoundingClientRect()
-      const x = ((e.clientX - r.left) / r.width) * MAP_SIZE - MAP_SIZE / 2
-      const z = ((e.clientY - r.top) / r.height) * MAP_SIZE - MAP_SIZE / 2
-      const run = useJourney.getState().run
-      if (run) setBearing(bearingTo(run.x, run.z, x, z))
-    },
-    [setBearing],
-  )
+  // ---- zoom and pan: wheel, drag, pinch, +/- buttons; a tap (no drag) sets the bearing ----
+  const toWorld = (px: number, py: number) => {
+    const k = mapScale(vp, view.current.zoom)
+    return { x: (px - vp.w / 2) / k + view.current.cx, z: (py - vp.h / 2) / k + view.current.cz }
+  }
+  const zoomAt = (px: number, py: number, zoom: number) => {
+    const at = toWorld(px, py)
+    const z = Math.min(MAX_ZOOM, Math.max(1, zoom))
+    const k = mapScale(vp, z)
+    view.current = clampView({ zoom: z, cx: at.x - (px - vp.w / 2) / k, cz: at.z - (py - vp.h / 2) / k })
+    redraw()
+  }
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const gesture = useRef({ moved: 0, pinch: 0 })
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pointers.current.size === 1) gesture.current = { moved: 0, pinch: 0 }
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()]
+      gesture.current.pinch = Math.hypot(a.x - b.x, a.y - b.y)
+      gesture.current.moved = 99 // two fingers never set a bearing
+    }
+  }
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const prev = pointers.current.get(e.pointerId)
+    if (!prev) {
+      // a mouse hovering: what is under it
+      if (e.pointerType === 'mouse') hoverAt(e.clientX, e.clientY)
+      return
+    }
+    const cur = { x: e.clientX, y: e.clientY }
+    pointers.current.set(e.pointerId, cur)
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()]
+      const d = Math.hypot(a.x - b.x, a.y - b.y)
+      if (gesture.current.pinch > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, (view.current.zoom * d) / gesture.current.pinch)
+      gesture.current.pinch = d
+      return
+    }
+    const dx = cur.x - prev.x
+    const dy = cur.y - prev.y
+    gesture.current.moved += Math.abs(dx) + Math.abs(dy)
+    if (gesture.current.moved < 6) return
+    const k = mapScale(vp, view.current.zoom)
+    view.current = clampView({ ...view.current, cx: view.current.cx - dx / k, cz: view.current.cz - dy / k })
+    redraw()
+  }
+  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const was = pointers.current.get(e.pointerId)
+    pointers.current.delete(e.pointerId)
+    if (!was || pointers.current.size > 0 || gesture.current.moved >= 6) return
+    const p = toWorld(e.clientX, e.clientY)
+    const run = useJourney.getState().run
+    if (run) setBearing(bearingTo(run.x, run.z, p.x, p.z))
+  }
+  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => zoomAt(e.clientX, e.clientY, view.current.zoom * Math.exp(-e.deltaY * 0.0015))
+  const centerOnMe = () => {
+    const run = useJourney.getState().run
+    if (!run) return
+    view.current = clampView({ zoom: Math.max(view.current.zoom, 3), cx: run.x, cz: run.z })
+    redraw()
+  }
 
-  const onMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    const mx = e.clientX - r.left
-    const my = e.clientY - r.top
+  const hoverAt = (mx: number, my: number) => {
     let best: Hit | null = null
     let bd = 12
     for (const h of hits.current) {
@@ -312,13 +386,15 @@ export default function MapView() {
       }
     }
     setHover((prev) => (prev === best ? prev : best))
-  }, [])
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
       // the map is a tool: close it to walk on
-      if (k === 'm' || k === 'x' || k === 'escape') enterScene()
+      if (k === 'j') setJournal((v) => !v)
+      else if (k === 'escape' && journalOpen.current) setJournal(false)
+      else if (k === 'm' || k === 'x' || k === 'escape') enterScene()
       else if (k === 'g' && new URLSearchParams(window.location.search).get('debug') === '1') setEco((v) => !v)
     }
     window.addEventListener('keydown', onKey)
@@ -334,7 +410,7 @@ export default function MapView() {
   for (let i = 2; i < run.path.length; i += 2) km += Math.hypot(run.path[i] - run.path[i - 2], run.path[i + 1] - run.path[i - 1])
   km /= 1000
   const hoursUsed = (run.day - 1) * 24 + run.hour - 8
-  const recent = run.log.slice(-7).reverse()
+  const recent = run.log.slice(-30).reverse() // the journal menu: the whole saved log, newest first
   const seenKinds = new Set<MarkerKind>(['start', ...run.marks.map((m) => m.kind)])
   for (const l of valley.landmarks) if (fogAt(valley.map, run.fog, l.x, l.z) !== FOG_UNSEEN) seenKinds.add(l.kind)
   const goal = GOALS[valley.goal.kind]
@@ -378,10 +454,31 @@ export default function MapView() {
   const record = result && (!result.previous || result.time.seconds < result.previous.seconds)
 
   return (
-    <div className="topo-bg flex min-h-dvh flex-col font-serif text-[var(--ink)]">
+    <div className="topo-bg fixed inset-0 overflow-hidden font-serif text-[var(--ink)]">
+      {/* the map, full screen: drag to pan, wheel or pinch to zoom, tap to set a bearing */}
+      <canvas
+        ref={canvasRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={(e) => pointers.current.delete(e.pointerId)}
+        onPointerLeave={() => setHover(null)}
+        onWheel={onWheel}
+        style={{ width: vp.w, height: vp.h }}
+        className="absolute inset-0 cursor-crosshair touch-none"
+      />
+      {hover && (
+        <div
+          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded border border-[#3b2a1a]/50 bg-[#fbf3df] px-2 py-1 text-xs shadow"
+          style={{ left: hover.x, top: hover.y - 12 }}
+        >
+          <div className="font-bold">{hover.label}</div>
+          {hover.sub && <div className="opacity-70">{hover.sub}</div>}
+        </div>
+      )}
       {/* top bar */}
-      <header className="flex items-center gap-3 px-4 py-2 text-amber-50">
-        <a href="/" className="btn-game ghost !border-amber-100/40 !bg-black/20 !px-3 !py-1 !text-amber-50">
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-3 bg-gradient-to-b from-black/50 to-transparent px-4 pb-6 pt-2 text-amber-50" style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top))' }}>
+        <a href="/" className="pointer-events-auto btn-game ghost !border-amber-100/40 !bg-black/20 !px-3 !py-1 !text-amber-50">
           ← Menu
         </a>
         <div className="min-w-0 flex-1 truncate">
@@ -406,98 +503,114 @@ export default function MapView() {
         </div>
       </header>
 
-      <div className="flex flex-1 flex-col items-center gap-4 px-3 pb-4 lg:flex-row lg:items-start lg:justify-center">
-        {/* the map */}
-        <div className="paper relative rounded-lg p-3 shadow-[0_12px_40px_rgba(0,0,0,0.5)] ring-1 ring-black/30">
-          <div className="relative" style={{ width: size, height: size }}>
-            <canvas
-              ref={canvasRef}
-              onClick={onClick}
-              onMouseMove={onMove}
-              onMouseLeave={() => setHover(null)}
-              style={{ width: size, height: size }}
-              className="cursor-crosshair rounded border border-[#3b2a1a]/60"
-            />
-            {hover && (
-              <div
-                className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded border border-[#3b2a1a]/50 bg-[#fbf3df] px-2 py-1 text-xs shadow"
-                style={{ left: hover.x, top: hover.y - 12 }}
-              >
-                <div className="font-bold">{hover.label}</div>
-                {hover.sub && <div className="opacity-70">{hover.sub}</div>}
-              </div>
-            )}
-          </div>
-          {legend.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ maxWidth: size }}>
-              <span className="font-bold uppercase tracking-wider opacity-60">Found</span>
-              {legend.map((kd) => (
-                <span key={kd} className="flex items-center gap-1">
-                  <MarkerIcon kind={kd} />
-                  {MARKER_NAME[kd]}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
 
-        {/* explorer's journal */}
-        <aside className="paper flex w-full max-w-sm flex-col gap-4 rounded-lg p-4 shadow-[0_12px_40px_rgba(0,0,0,0.5)] ring-1 ring-black/30">
-          <div className="space-y-3">
-            <Bar label="Energy" value={run.energy} color="linear-gradient(90deg,#5f8a43,#8db35a)" note={run.energy < 20 ? 'tired' : undefined} />
-            <Bar
-              label="Health"
-              value={run.health}
-              color="linear-gradient(90deg,#9a2a1e,#cf5a3a)"
-              note={run.health <= 0 ? 'too hurt to walk' : run.health < HURT ? 'hurt: slower' : undefined}
-            />
-          </div>
-
-          <div className="flex items-center gap-3 rounded-md border border-[#3b2a1a]/25 bg-[#3b2a1a]/5 p-2">
-            <MarkerIcon kind={valley.goal.kind} />
-            <div className="flex-1 text-sm">
-              <div className="text-xs font-bold uppercase tracking-wider opacity-60">Looking for</div>
-              <div className="font-bold">{goalSeen ? goal.name : `${goal.name}?`}</div>
-            </div>
-            {valley.clues.length > 0 && (
-              <div className="text-right text-sm" title="Clues point to the next clue; the last one to the goal">
-                <div className="text-xs font-bold uppercase tracking-wider opacity-60">Clues</div>
-                <div className="font-bold tabular-nums">
-                  {cluesFound} / {valley.clues.length}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-md border border-[#3b2a1a]/25 bg-[#3b2a1a]/5 p-2 text-center text-sm">
-            {bearing === null ? (
-              <span className="italic opacity-70">Click the map to choose a bearing</span>
-            ) : (
-              <>
-                Heading <b>{compassName(bearing)}</b> · {Math.round(bearing)}°
-              </>
-            )}
-          </div>
-
-          <button className="btn-game green !py-3 text-lg" disabled={!playing} onClick={enterScene}>
-            Back on foot <span className="kbd">M</span>
+      {/* zoom */}
+      <div className="absolute right-3 top-36 z-10 flex flex-col gap-2" style={{ right: 'calc(0.75rem + env(safe-area-inset-right))' }}>
+        {[
+          ['+', () => zoomAt(vp.w / 2, vp.h / 2, view.current.zoom * 1.6), 'Zoom in'],
+          ['−', () => zoomAt(vp.w / 2, vp.h / 2, view.current.zoom / 1.6), 'Zoom out'],
+          ['◎', centerOnMe, 'Where I am'],
+        ].map(([label, fn, title]) => (
+          <button key={label as string} title={title as string} onClick={fn as () => void} className="paper h-10 w-10 rounded-full text-lg font-bold shadow ring-1 ring-black/30">
+            {label as string}
           </button>
-
-          <div>
-            <h3 className="mb-1 text-xs font-bold uppercase tracking-[0.2em] opacity-60">Journal</h3>
-            <ul className="space-y-1.5 text-sm italic">
-              {recent.map((s, i) => (
-                <li key={run.log.length - i} className={i === 0 ? 'font-bold not-italic' : 'opacity-60'}>
-                  {s.message}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="text-xs opacity-60">
-            {km.toFixed(1)} km walked · {run.marks.length} places found · clues point to the next clue, the last one to the goal. Click the map to set a bearing: it shows on your compass.
-          </p>
-        </aside>
+        ))}
       </div>
+
+      {/* bearing */}
+      <div className="paper absolute left-1/2 z-10 -translate-x-1/2 rounded-full px-4 py-1.5 text-center text-sm shadow ring-1 ring-black/30" style={{ bottom: 'calc(6.5rem + env(safe-area-inset-bottom))' }}>
+        {bearing === null ? (
+          <span className="italic opacity-70">Tap the map to choose a bearing</span>
+        ) : (
+          <>
+            Heading <b>{compassName(bearing)}</b> · {Math.round(bearing)}°
+          </>
+        )}
+      </div>
+
+      {/* journal (left), back on foot (right, where the action buttons are on foot) */}
+      <button
+        className="btn-game absolute z-10 !rounded-full !px-5 !py-3"
+        style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom))', left: 'calc(1.5rem + env(safe-area-inset-left))' }}
+        onClick={() => setJournal(true)}
+      >
+        📓 Journal <span className="kbd hidden sm:inline">J</span>
+      </button>
+      <button
+        className="btn-game green absolute z-10 !rounded-full !px-5 !py-3 text-lg"
+        style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom))', right: 'calc(1.25rem + env(safe-area-inset-right))' }}
+        disabled={!playing}
+        onClick={enterScene}
+      >
+        🥾 Back on foot <span className="kbd hidden sm:inline">M</span>
+      </button>
+
+      {journal && (
+        <div className="absolute inset-0 z-20 flex bg-black/40" onClick={() => setJournal(false)}>
+          <aside
+            className="paper flex h-full w-full max-w-sm flex-col gap-4 overflow-y-auto p-4 shadow-[0_12px_40px_rgba(0,0,0,0.5)]"
+            style={{ paddingTop: 'calc(1rem + env(safe-area-inset-top))', paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">Journal</h2>
+              <button className="btn-game ghost !px-3 !py-1" onClick={() => setJournal(false)}>
+                ✕
+              </button>
+            </div>
+            <div className="space-y-3">
+              <Bar label="Energy" value={run.energy} color="linear-gradient(90deg,#5f8a43,#8db35a)" note={run.energy < 20 ? 'tired' : undefined} />
+              <Bar
+                label="Health"
+                value={run.health}
+                color="linear-gradient(90deg,#9a2a1e,#cf5a3a)"
+                note={run.health <= 0 ? 'too hurt to walk' : run.health < HURT ? 'hurt: slower' : undefined}
+              />
+            </div>
+
+            <div className="flex items-center gap-3 rounded-md border border-[#3b2a1a]/25 bg-[#3b2a1a]/5 p-2">
+              <MarkerIcon kind={valley.goal.kind} />
+              <div className="flex-1 text-sm">
+                <div className="text-xs font-bold uppercase tracking-wider opacity-60">Looking for</div>
+                <div className="font-bold">{goalSeen ? goal.name : `${goal.name}?`}</div>
+              </div>
+              {valley.clues.length > 0 && (
+                <div className="text-right text-sm" title="Clues point to the next clue; the last one to the goal">
+                  <div className="text-xs font-bold uppercase tracking-wider opacity-60">Clues</div>
+                  <div className="font-bold tabular-nums">
+                    {cluesFound} / {valley.clues.length}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h3 className="mb-1 text-xs font-bold uppercase tracking-[0.2em] opacity-60">Journal</h3>
+              <ul className="space-y-1.5 text-sm italic">
+                {recent.map((s, i) => (
+                  <li key={run.log.length - i} className={i === 0 ? 'font-bold not-italic' : 'opacity-60'}>
+                    {s.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="text-xs opacity-60">
+              {km.toFixed(1)} km walked · {run.marks.length} places found · clues point to the next clue, the last one to the goal. Tap the map to set a bearing: it shows on your compass.
+            </p>
+            {legend.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                <span className="font-bold uppercase tracking-wider opacity-60">Found</span>
+                {legend.map((kd) => (
+                  <span key={kd} className="flex items-center gap-1">
+                    <MarkerIcon kind={kd} />
+                    {MARKER_NAME[kd]}
+                  </span>
+                ))}
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
 
       {!playing && (
         <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/55 p-4">

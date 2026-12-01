@@ -154,17 +154,16 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] Animals, first pass: deer herds and birds (#56)
 - [x] Wolves designed, not built (docs/wolves.md, #57); story map with a flowchart per level (#59)
 - [x] Camera swings back behind the explorer while moving (#58)
+- [x] Mobile controls (#64); climb down head up, gentler falls, collapse on death (#65)
 - [x] **v0 of the whole volume**: level 6 ends at his handmade cabin with the meeting, the compass choice and the
   night by the fire; level 4's radio choice (helicopter or quiet in 6); first fake traces (levels 3 and 4); objects
   carried over (rope, torch T, tent, binoculars B, fire steel); every level's traces written as his; level 2 cairns on
   the line; level 1 initials and far howl
 
 ## Current task
-Story v0 PR open (the whole volume can be finished). Mobile controls PR open (stacked on it): joystick, action
-buttons, menu buttons on touch screens (`game/ui/TouchControls.tsx`, `game/state/touch.ts`). Climb-down PR open
-(stacked on it): walking into a drop steeper than ~42° turns you round to climb down head up; terrain climbing
-steers by the camera; falls hurt 25 % less (hard landing from 2.6 m); out of health you collapse and lie still,
-the end screen comes 3.6 s later.
+Map view PR open: the map alone, full screen, zoom (wheel, pinch, +/−) and pan, tap to set a bearing; the journal
+is its own panel (J). On touch screens the map button sits with the actions, E shows only when it does something,
+camp only when you stand still. Tree climbing questioned in #66.
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,

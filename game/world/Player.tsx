@@ -1407,6 +1407,8 @@ export default function Player({
     if (h?.prompt && prompt !== g.prompt) {
       h.prompt.textContent = prompt
       g.prompt = prompt
+      // the on-screen E button shows only when E does something, labelled with what
+      run.canAct = prompt.startsWith('E ') ? (prompt.includes('climb the tree') ? 'climb' : 'look') : ''
     }
     if (!chilling) g.coldTime = 0
     const warmthShown = chilling ? Math.round(clamp(strength / 100, 0, 1) * 100) / 100 : -1

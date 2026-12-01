@@ -40,7 +40,9 @@ interface Run {
   torch: boolean
   /** looking through his binoculars (B held, carried from level 5) */
   zoom: boolean
+  /** E does something here (climb a tree, look around from a rock or a tree top); written by the frame loop */
+  canAct: string
 }
 
-export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, reserveLoss: 0, view: { x: 0, z: -1 }, night: 0, sceneEnteredAt: 0, rope: false, torch: false, zoom: false, audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false, litter: false } }))
+export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, reserveLoss: 0, view: { x: 0, z: -1 }, night: 0, sceneEnteredAt: 0, rope: false, torch: false, zoom: false, canAct: '', audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false, litter: false } }))
 export const runStore = useRun
