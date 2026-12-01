@@ -44,7 +44,7 @@ The clue kinds of `game/core/goals.ts` already fit; their journal lines get rewr
 **Intro line:** *"You follow the GR, as planned."* Nothing else. In the journal, a photo can be opened: two
 brothers at the start of the same trail, years ago. Not explained.
 
-**Two ways in, not one** (built): the GR does **not** lead to the house. It runs on (~3.6 km of switchbacks) to a
+**Two ways in, not one** (built): the GR does **not** lead to the house. It runs on (~3.6 km of switchbacks; the closure is 600–800 m from the start as the crow flies) to a
 closure: a rockfall, a barrier, and pinned on the board a faded **missing-person notice** with your brother's
 face, "last seen near the old farm house", pointing to it. The attentive player gets there sooner: at ~60 % of the
 trail one post's arrow lies in the grass, **cut clean with a knife** ("Someone wanted the trail to end here"), and

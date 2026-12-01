@@ -32,6 +32,8 @@ export interface Valley {
   compass: boolean
   /** level 1: the ruin where he slept, a little off the GR (his stove, and the fire steel: a side quest) */
   ruin?: Point
+  /** a fire needs the fire steel in this level (it can be found here) */
+  fireSteel: boolean
   /** what grows where (scenery) */
   ecology: Ecology
   /** named features drawn on the map once seen: summits and lakes */
@@ -50,6 +52,8 @@ export interface Clue extends Point {
   bearing: number
   /** a trail post whose arrow has snapped off: it gives no direction */
   broken?: boolean
+  /** degrees: which way the prop faces, when not `bearing` (the closure barrier stands across the trail) */
+  facing?: number
 }
 
 export interface Landmark {
@@ -248,7 +252,9 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
     }
   }
   const ruin = trail && spec.goal === 'house' ? placeRuin(site, seed, trail) : undefined
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  // camps need the fire steel only where the level offers one (until items carry over from level to level)
+  const fireSteel = !!spec.sides?.some((x) => x.id === 'firesteel')
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**
@@ -380,7 +386,7 @@ function hideHouse(s: SiteInfo, seed: string, trail: Point[], clues: Clue[]): { 
   const cut = clues[k]
   const rng = makeRng(seed, 'house')
   const bearingTo = (a: Point, b: Point) => ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360
-  let best: { x: number; z: number; score: number } | null = null
+  const spots: { x: number; z: number; score: number }[] = []
   for (let t = 0; t < 400; t++) {
     const a = rng() * Math.PI * 2
     const r = 200 + rng() * 250
@@ -394,23 +400,33 @@ function hideHouse(s: SiteInfo, seed: string, trail: Point[], clues: Clue[]): { 
     if (near < 150) continue
     // tucked away: lower than its surroundings scores higher (a hollow, not a ridge top)
     const around = [0, 1, 2, 3].reduce((m, q) => m + s.field.height(x + Math.cos(q * 1.57) * 40, z + Math.sin(q * 1.57) * 40), 0) / 4
-    const score = around - s.field.height(x, z) + rng() * 4
-    if (!best || score > best.score) best = { x, z, score }
+    spots.push({ x, z, score: around - s.field.height(x, z) + rng() * 4 })
   }
-  if (!best) return null
-  const path = easiestPath(s.field, s.map, cut, best)
-  if (!path || path.length < 6) return null
+  // the best hollow that can actually be walked to from the cut post (try the top few)
+  spots.sort((a, b) => b.score - a.score)
+  let best: { x: number; z: number } | null = null
+  let path: Point[] | null = null
+  for (const c of spots.slice(0, 8)) {
+    path = easiestPath(s.field, s.map, cut, c)
+    if (path && path.length >= 6) {
+      best = c
+      break
+    }
+  }
+  if (!best || !path) return null
   // his prints: one ~25 m from the post (seen when you look around it), one around two thirds of the way
   const at = (f: number) => path[Math.min(path.length - 2, Math.max(1, Math.round(f * (path.length - 1))))]
   const p1 = path.find((p) => Math.hypot(p.x - cut.x, p.z - cut.z) > 22) ?? at(0.2)
   const p2 = at(0.65)
   const prints: Clue[] = [
     { kind: 'footprints', x: p1.x, z: p1.z, bearing: bearingTo(p1, p2) },
-    { kind: 'footprints', x: p2.x, z: p2.z, bearing: bearingTo(p2, best) },
+    { kind: 'footprints', x: p2.x, z: p2.z, bearing: bearingTo(p2, best!) },
   ]
   // the closure at the trail's end
   const end = trail[trail.length - 1]
-  const notice: Clue = { kind: 'notice', x: end.x, z: end.z, bearing: bearingTo(end, best) }
+  const before = trail[Math.max(0, trail.length - 6)]
+  // the text points to the house; the barrier itself stands across the trail
+  const notice: Clue = { kind: 'notice', x: end.x, z: end.z, bearing: bearingTo(end, best!), facing: (bearingTo(before, end) + 90) % 360 }
   const house: Goal = { kind: 'house', x: best.x, z: best.z, rotation: Math.atan2(cut.x - best.x, cut.z - best.z) }
   return { house, clues: [...prints, notice] }
 }
@@ -427,6 +443,7 @@ function placeRuin(s: SiteInfo, seed: string, trail: Point[]): Point | undefined
     const along = (rng() - 0.5) * 60
     const x = a.x + ((b.x - a.x) / l) * along - ((b.z - a.z) / l) * side
     const z = a.z + ((b.z - a.z) / l) * along + ((b.x - a.x) / l) * side
+    if (Math.abs(x) > s.map.size / 2 - 100 || Math.abs(z) > s.map.size / 2 - 100) continue
     if (standable(s, x, z, 0.25) && s.ok[s.index(x, z)]) return { x, z }
   }
   return undefined

@@ -141,12 +141,19 @@ export const LEVELS: Level[] = [
 export const levelById = (id: number): Level | undefined => LEVELS.find((l) => l.id === id)
 
 /**
- * End-of-level completion: reaching the end is half of it, side quests 30 %, his traces found (story clues,
- * not the plain GR posts) 20 %. Lists what was found by name, and only how many were missed (not where).
+ * End-of-level completion: 0 % when the level is lost. Otherwise reaching the end is half, the rest shared
+ * between the categories the level has (side quests 30, his traces 20, renormalised when one is empty). Traces
+ * come grouped: `of` > 1 counts several (two boot prints), `found` how many of them.
  */
-export function completion(spec: LevelSpec, items: string[], traces: { found: boolean; name: string }[], won: boolean) {
-  const sides = (spec.sides ?? []).map((s) => ({ name: s.name, found: items.includes(s.id) }))
-  const ratio = (l: { found: boolean }[]) => (l.length ? l.filter((x) => x.found).length / l.length : 1)
-  const percent = Math.round((won ? 50 : 0) + 30 * ratio(sides) + 20 * ratio(traces))
+export function completion(spec: LevelSpec, items: string[], traces: { name: string; found: number; of: number }[], won: boolean) {
+  const sides = (spec.sides ?? []).map((s) => ({ name: s.name, found: items.includes(s.id) ? 1 : 0, of: 1 }))
+  const parts = [
+    { w: 30, l: sides },
+    { w: 20, l: traces },
+  ].filter((p) => p.l.length)
+  const wSum = parts.reduce((a, p) => a + p.w, 0)
+  const ratio = (l: { found: number; of: number }[]) => l.reduce((a, x) => a + x.found, 0) / l.reduce((a, x) => a + x.of, 0)
+  const rest = parts.reduce((a, p) => a + (wSum ? (50 * p.w * ratio(p.l)) / wSum : 0), 0)
+  const percent = won ? Math.round(50 + (parts.length ? rest : 50)) : 0
   return { sides, traces, percent }
 }
