@@ -276,7 +276,7 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
     posts.forEach((c, i) => {
       if (Math.hypot(c.x, c.z) < Math.hypot(posts[first].x, posts[first].z)) first = i
     })
-    const post = posts[first + 1]?.broken ? undefined : posts[first + 1]
+    const post = posts.slice(first + 1).find((c) => !c.broken)
     if (post) {
       post.his = true
       post.name = 'Initials on a post'

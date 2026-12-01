@@ -99,7 +99,7 @@ export function ClueProp({ kind, at, broken }: { kind: ClueKind; at: Anchor; bro
             <cylinderGeometry args={[0.28, 0.35, 4, 7]} />
             <meshLambertMaterial color="#5a4632" flatShading />
           </mesh>
-          <mesh position={[0.3, 1.5, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <mesh position={[0.34, 1.5, 0]} rotation={[0, Math.PI / 2, 0]}>
             <planeGeometry args={[0.3, 0.5]} />
             <meshLambertMaterial color="#e8d2a6" />
           </mesh>
@@ -112,7 +112,7 @@ export function ClueProp({ kind, at, broken }: { kind: ClueKind; at: Anchor; bro
             <cylinderGeometry args={[0.28, 0.35, 4, 7]} />
             <meshLambertMaterial color="#5a4632" flatShading />
           </mesh>
-          <mesh position={[0.31, 1.45, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <mesh position={[0.345, 1.45, 0]} rotation={[0, Math.PI / 2, 0]}>
             <planeGeometry args={[0.36, 0.6]} />
             <meshLambertMaterial color="#fbf0cf" />
           </mesh>
@@ -330,7 +330,7 @@ function HisCabin() {
       </mesh>
       <Smoke position={[1.6, 4.3, -1.3]} />
       {/* door, a bench-step, and him sitting on it */}
-      <mesh position={[0, 0.95, 1.86]}>
+      <mesh position={[0, 0.95, 1.89]}>
         <planeGeometry args={[0.9, 1.8]} />
         <meshLambertMaterial color="#2a1c10" />
       </mesh>
@@ -432,7 +432,14 @@ function Brother({ position }: { position: [number, number, number] }) {
 function Smoke({ position }: { position: [number, number, number] }) {
   const group = useRef<THREE.Group>(null)
   const mat = useMemo(() => new THREE.MeshLambertMaterial({ color: '#d8d4cc', transparent: true, opacity: 0.35, depthWrite: false }), [])
-  useEffect(() => () => mat.dispose(), [mat])
+  const geo = useMemo(() => new THREE.IcosahedronGeometry(1, 0), [])
+  useEffect(
+    () => () => {
+      mat.dispose()
+      geo.dispose()
+    },
+    [mat, geo],
+  )
   useFrame(({ clock }) => {
     const g = group.current
     if (!g) return
@@ -440,15 +447,14 @@ function Smoke({ position }: { position: [number, number, number] }) {
     g.children.forEach((c, i) => {
       const k = (t * 0.06 + i / g.children.length) % 1
       c.position.set(Math.sin(i * 2.1 + t * 0.3) * 0.4 + k * 4, k * 26, Math.cos(i * 1.7) * 0.4)
-      c.scale.setScalar(0.5 + k * 3.5)
+      // grows as it rises, then thins away to nothing before the puff starts again at the chimney
+      c.scale.setScalar((0.5 + k * 3.5) * Math.min(1, (1 - k) / 0.2))
     })
   })
   return (
     <group ref={group} position={position}>
       {Array.from({ length: 10 }, (_, i) => (
-        <mesh key={i} material={mat}>
-          <icosahedronGeometry args={[1, 0]} />
-        </mesh>
+        <mesh key={i} material={mat} geometry={geo} />
       ))}
     </group>
   )
