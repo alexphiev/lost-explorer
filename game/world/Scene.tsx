@@ -20,6 +20,7 @@ import { trailMarks, type Point, type Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
 import Terrain from './Terrain'
+import Animals from './Animals'
 import Vegetation, { CON_DEAD, CON_DWARF, ROCK_SINK, ROCK_STONE, TREE_SINK, rockHalf, rockRadius } from './Vegetation'
 import Player, { CLIMB_STRIDE, HAZARD_STRIDE, keyboardMap, type PlayerHud } from './Player'
 import Water from './Water'
@@ -28,7 +29,7 @@ import Daylight, { DaylightFog, SUN_DIR } from './Daylight'
 import PostFX from './PostFX'
 import Village from './Village'
 import { placeTraces } from '@/game/core/traces'
-import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, GrMarks, NorthStar, SummitTree, type GrMarkSpot } from './Landmarks'
+import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, GrMarks, RuinCamp, NorthStar, SummitTree, type GrMarkSpot } from './Landmarks'
 import { campSpot, campVerdict } from '@/game/core/camp'
 import Decor, { LOG_HALF, LOG_R } from './Decor'
 
@@ -182,7 +183,7 @@ function PerfProbe({ target }: { target: React.RefObject<HTMLDivElement | null> 
 }
 
 /** Heading strip at the top of the screen; the red mark is the bearing chosen on the map. */
-function Compass({ strip, bearing }: { strip: React.RefObject<HTMLDivElement | null>; bearing: number | null }) {
+function Compass({ strip, bearing, his = false }: { strip: React.RefObject<HTMLDivElement | null>; bearing: number | null; his?: boolean }) {
   // three turns so the window never runs out while wrapping
   const ticks = useMemo(() => Array.from({ length: 3 * 24 }, (_, i) => i * 15), [])
   return (
@@ -206,7 +207,7 @@ function Compass({ strip, bearing }: { strip: React.RefObject<HTMLDivElement | n
         </div>
         <div className="absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 bg-amber-300/90" />
       </div>
-      {bearing !== null && <div className="mt-0.5 text-center text-[10px] text-white/80 drop-shadow">▲ your bearing {Math.round(bearing)}°</div>}
+      {bearing !== null && <div className="mt-0.5 text-center text-[10px] text-white/80 drop-shadow">▲ {his ? 'his bearing (the bezel)' : 'your bearing'} {Math.round(bearing)}°</div>}
     </div>
   )
 }
@@ -280,6 +281,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const grid = buildEcoGrid(terrain, valley.field, valley.ecology)
     const flora = placeFlora(terrain, valley.field, valley.seed, grid)
     const vegetation = { ...flora, bushes: placeScrub(terrain, valley.field, valley.seed), grass: [] as Instance[], flowers: [] as Instance[] }
+    const ruin = valley.ruin ? { x: valley.ruin.x - terrain.centerX, z: valley.ruin.z - terrain.centerZ } : null
     // appear where you stood on the map, or the nearest flat, safe ground
     const run = useJourney.getState().run
     const lx = (run?.x ?? center.x) - center.x
@@ -290,7 +292,14 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       terrain,
       grid,
       grMarks: valley.trail ? paintGrMarks(terrain, vegetation, trailMarks(valley.trail, valley.clues)) : [],
-      traces: placeTraces(terrain, grid, valley.seed),
+      traces: (() => {
+        const tr = placeTraces(terrain, grid, valley.seed)
+        // level 1: the ruin where he slept, by the GR
+        if (ruin) tr.ruins.push({ x: ruin.x, y: heightAt(terrain, ruin.x, ruin.z), z: ruin.z, rotation: 0.6 })
+        return tr
+      })(),
+      // the camp props turn with the ruin's walls
+      ruin: ruin ? { x: ruin.x, y: heightAt(terrain, ruin.x, ruin.z), z: ruin.z, rotation: 0.6 } : null,
       vegetation,
       berries: placeBerries(terrain, valley.field, valley.seed),
       // a tall dead tree on every summit in the world: landmarks to aim for
@@ -300,7 +309,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       houses: valley.goal.kind === 'village' ? placeVillage(terrain, valley.field, valley.seed, valley.village.x, valley.village.z) : [],
       goal: valley.goal.kind === 'village' ? null : anchorIn(terrain, valley.goal.x, valley.goal.z, valley.goal.rotation),
       clues: valley.clues.flatMap((c) => {
-        const at = anchorIn(terrain, c.x, c.z, Math.PI / 2 - (c.bearing * Math.PI) / 180, 5)
+        const at = anchorIn(terrain, c.x, c.z, Math.PI / 2 - ((c.facing ?? c.bearing) * Math.PI) / 180, 5)
         return at ? [{ kind: c.kind, at, broken: !!c.broken }] : []
       }),
       spawn: [at.x, heightAt(terrain, at.x, at.z) + 1.2, at.z] as [number, number, number],
@@ -329,6 +338,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const v = world.vegetation
     return { conifers: keep(v.conifers), broadleaves: keep(v.broadleaves), rocks: keep(v.rocks) }
   }, [world, near])
+  const nearTrees = useMemo(() => [...nearVeg.conifers, ...nearVeg.broadleaves], [nearVeg])
 
   // camera occluders: tree crowns and rocks as vertical cylinders [x, z, yBottom, yTop, radius]
   const occluders = useMemo(() => {
@@ -351,9 +361,16 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   // game clock shown in the HUD (not in the frame loop)
   // walking up to the goal ends the level
   useEffect(() => {
-    const gx = valley.village.x - world.terrain.centerX
-    const gz = valley.village.z - world.terrain.centerZ
-    const reach = valley.goal.kind === 'village' ? 60 : 12
+    let reach = valley.goal.kind === 'village' ? 60 : 12
+    let gx = valley.village.x - world.terrain.centerX
+    let gz = valley.village.z - world.terrain.centerZ
+    if (valley.goal.kind === 'house') {
+      // walk in, up to the table (house-local (−0.9, −1.2), turned with the house)
+      const r = valley.goal.rotation
+      gx += -0.9 * Math.cos(r) + -1.2 * Math.sin(r)
+      gz += 0.9 * Math.sin(r) + -1.2 * Math.cos(r)
+      reach = 1.5
+    }
     if (!active || !ready) return
     let last = performance.now()
     const id = setInterval(() => {
@@ -389,6 +406,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   // what you see: the map fills in as you go (every 0.5 s, not in the frame loop), clues are found on the spot
   const observe = useJourney((s) => s.observe)
   const eat = useJourney((s) => s.eat)
+  const take = useJourney((s) => s.take)
   const [toast, setToast] = useState<string | null>(null)
   // messages fade after a few seconds
   useEffect(() => {
@@ -404,6 +422,16 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       const above = Math.max(0, p.y - 1 - heightAt(world.terrain, p.x, p.z))
       const h = (visit.hour + ((performance.now() - visit.enteredAt) / 1000) * scale / 3600) % 24
       const lines = observe(p.x, p.z, 1.7 + above, h >= NIGHTFALL || h < DAY_START, h)
+      // level 1's ruin: his stove by the hearth, and a fire steel under it (side quest)
+      const items = useJourney.getState().run?.items ?? []
+      let tookSteel = false
+      if (world.ruin && !items.includes('firesteel') && Math.hypot(world.ruin.x - p.x, world.ruin.z - p.z) < 3) {
+        const msg = 'A ruined shepherd’s hut. By the hearth, a camping stove: recent, cold. Someone slept here not long ago. Tucked under it, a fire steel. You take it: your camps can have a fire now.'
+        take('firesteel', world.ruin.x, world.ruin.z, 'ruin', 'Ruin: his stove', msg)
+        setToast(msg)
+        toastUntil = performance.now() + 10000
+        tookSteel = true
+      }
       // berries within reach are eaten on the way
       const eaten = useJourney.getState().run?.eaten ?? []
       world.berries.forEach((b, i) => {
@@ -412,7 +440,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           setToast(`A bush heavy with berries: +${BERRY_ENERGY} energy.`)
         }
       })
-      if (lines.length) {
+      if (lines.length && !tookSteel) {
         setToast(`Clue, pinned on your map: ${lines.join(' ')}`)
         toastUntil = performance.now() + 9000
       } else if (toastUntil && performance.now() > toastUntil) {
@@ -421,7 +449,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       }
     }, 500)
     return () => window.clearInterval(id)
-  }, [active, observe, eat, world, visit, scale])
+  }, [active, observe, eat, take, world, visit, scale])
 
   // the camp: C pitch / pack up, R rest a while (a few minutes pass; what the scene spent is settled first)
   const camp = run?.camp ?? null
@@ -465,9 +493,14 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         const v = world.vegetation
         const spot = campSpot(world.terrain, valley.field, [v.conifers, v.broadleaves], v.rocks, p.x, p.z)
         if (!spot.ok) return setToast(spot.refusal ?? 'Not here.')
-        const verdict = campVerdict(spot.quality)
-        setCamp({ x: p.x, z: p.z, quality: spot.quality, fire: spot.fire, verdict: `${verdict} (${spot.notes.join(', ')})` })
-        setToast(`${verdict}: ${spot.notes.join(', ')}.`)
+        // wood isn't enough: a fire needs the fire steel (level 1's ruin)
+        const lighter = !valley.fireSteel || (useJourney.getState().run?.items?.includes('firesteel') ?? false)
+        const fire = spot.fire && lighter
+        const quality = spot.fire && !lighter ? Math.max(0, spot.quality - 0.25) : spot.quality
+        const notes = spot.notes.map((n) => (n === 'a fire' && !lighter ? 'wood, but nothing to light it' : n))
+        const verdict = campVerdict(quality)
+        setCamp({ x: p.x, z: p.z, quality, fire, verdict: `${verdict} (${notes.join(', ')})` })
+        setToast(`${verdict}: ${notes.join(', ')}.`)
         return
       }
       if (!near) return
@@ -620,11 +653,13 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
             ))}
             {camp && <CampProp at={{ x: camp.x - world.terrain.centerX, y: heightAt(world.terrain, camp.x - world.terrain.centerX, camp.z - world.terrain.centerZ), z: camp.z - world.terrain.centerZ, rotation: 0 }} fire={camp.fire} />}
             <GrMarks spots={world.grMarks} />
+            {world.ruin && <RuinCamp at={world.ruin} steel={!run?.items?.includes('firesteel')} />}
             {world.clues.map((c, i) => (
               <ClueProp key={i} kind={c.kind} at={c.at} broken={c.broken} />
             ))}
             <Water field={valley.field} tile={t} />
             <SoundScape field={valley.field} tile={t} active={active} getHour={getHour} />
+            <Animals terrain={t} grid={world.grid} waterAt={waterAt} trees={nearTrees} seed={valley.seed} active={active} />
             <Player
               spawn={world.spawn}
               terrain={t}
@@ -652,7 +687,8 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           <p className="rounded-md border border-amber-200/40 bg-[#3b2a1a]/90 px-5 py-3 font-serif text-base text-amber-50 shadow-lg">Walking into the valley…</p>
         </div>
       )}
-      <Compass strip={compass} bearing={bearing} />
+      {/* no bearing of your own set on the map: the compass shows his (the bezel) */}
+      {valley.compass && <Compass strip={compass} bearing={bearing ?? valley.bezel ?? null} his={bearing === null && valley.bezel !== undefined} />}
       {/* performance, for playtests */}
       <div ref={perf} className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs" />
       {nearCamp && camp && (

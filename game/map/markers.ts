@@ -18,9 +18,11 @@ export const MARKER_NAME: Record<MarkerKind, string> = {
   clue: 'Clue',
   light: 'A light at night',
   cabin: 'Cabin',
+  house: 'Abandoned house',
   boat: 'Boat',
   cave: 'Cave',
   hut: 'Fishing hut',
+  ruin: 'Ruin',
 }
 
 const INK = '#3b2a1a'
@@ -60,6 +62,13 @@ export function drawMarker(ctx: CanvasRenderingContext2D, kind: MarkerKind, x: n
         ctx.quadraticCurveTo(3, dy + 3, 6, dy)
         ctx.stroke()
       }
+      break
+    case 'ruin':
+      // two broken walls
+      ctx.fillStyle = '#8a8378'
+      ctx.fillRect(-6, -5, 3, 10)
+      ctx.fillRect(-6, 2, 10, 3)
+      ctx.fillRect(2, -5, 3, 4)
       break
     case 'camp':
       ctx.beginPath()
@@ -205,8 +214,9 @@ export function drawMarker(ctx: CanvasRenderingContext2D, kind: MarkerKind, x: n
       ctx.stroke()
       break
     }
+    case 'house':
     case 'cabin':
-      ctx.fillStyle = '#6b4220'
+      ctx.fillStyle = kind === 'house' ? '#8a8378' : '#6b4220'
       ctx.fillRect(-6, -1, 12, 7)
       ctx.beginPath()
       ctx.moveTo(-8, -1)
