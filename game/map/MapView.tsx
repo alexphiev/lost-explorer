@@ -125,6 +125,7 @@ export default function MapView() {
   const { level, valley, run, bearing, result, start, setBearing, enterScene } = useJourney()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const offRef = useRef<HTMLCanvasElement | null>(null)
+  const offFor = useRef<{ run: unknown; eco: boolean }>({ run: null, eco: false })
   const hits = useRef<Hit[]>([])
   const [hover, setHover] = useState<Hit | null>(null)
   // the map fills the screen; `view` = zoom (1 = whole map fits) and the world point at the centre
@@ -162,16 +163,20 @@ export default function MapView() {
       offRef.current.height = n
     }
     const off = offRef.current
-    const octx = off.getContext('2d')!
-    const img = octx.createImageData(n, n)
-    if (eco) renderEcology(valley, img)
-    else renderMap(valley, run.fog, img)
-    octx.putImageData(img, 0, 0)
+    // the land image only changes with the fog (the run) or the debug view, not on every pan / zoom step
+    if (offFor.current.run !== run || offFor.current.eco !== eco) {
+      offFor.current = { run, eco }
+      const octx = off.getContext('2d')!
+      const img = octx.createImageData(n, n)
+      if (eco) renderEcology(valley, img)
+      else renderMap(valley, run.fog, img)
+      octx.putImageData(img, 0, 0)
+    }
 
     const dpr = window.devicePixelRatio || 1
     const { w, h } = vp
-    canvas.width = Math.round(w * dpr)
-    canvas.height = Math.round(h * dpr)
+    if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr)
+    if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr)
     const ctx = canvas.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)
@@ -296,7 +301,7 @@ export default function MapView() {
     // scale bar: the longest round length that fits in ~160 px
     const bar = [50, 100, 250, 500, 1000].filter((m) => m * k <= 160).pop() ?? 50
     ctx.save()
-    ctx.translate(16, h - 90)
+    ctx.translate(16, 96)
     ctx.fillStyle = 'rgba(244, 236, 216, 0.85)'
     ctx.fillRect(-6, -18, bar * k + 12, 26)
     ctx.fillStyle = '#3b2a1a'
@@ -326,6 +331,7 @@ export default function MapView() {
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const gesture = useRef({ moved: 0, pinch: 0 })
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return // right / middle click: not a pan, not a bearing
     e.currentTarget.setPointerCapture(e.pointerId)
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (pointers.current.size === 1) gesture.current = { moved: 0, pinch: 0 }
@@ -336,7 +342,12 @@ export default function MapView() {
     }
   }
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const prev = pointers.current.get(e.pointerId)
+    let prev = pointers.current.get(e.pointerId)
+    // a mouse whose release was swallowed (context menu…): forget it
+    if (prev && e.pointerType === 'mouse' && e.buttons === 0) {
+      pointers.current.delete(e.pointerId)
+      prev = undefined
+    }
     if (!prev) {
       // a mouse hovering: what is under it
       if (e.pointerType === 'mouse') hoverAt(e.clientX, e.clientY)
@@ -351,10 +362,12 @@ export default function MapView() {
       gesture.current.pinch = d
       return
     }
+    if (pointers.current.size !== 1) return // three fingers or more: nothing
     const dx = cur.x - prev.x
     const dy = cur.y - prev.y
     gesture.current.moved += Math.abs(dx) + Math.abs(dy)
     if (gesture.current.moved < 6) return
+    setHover(null)
     const k = mapScale(vp, view.current.zoom)
     view.current = clampView({ ...view.current, cx: view.current.cx - dx / k, cz: view.current.cz - dy / k })
     redraw()
@@ -367,7 +380,11 @@ export default function MapView() {
     const run = useJourney.getState().run
     if (run) setBearing(bearingTo(run.x, run.z, p.x, p.z))
   }
-  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => zoomAt(e.clientX, e.clientY, view.current.zoom * Math.exp(-e.deltaY * 0.0015))
+  // wheels report pixels, lines (Firefox) or pages: all in pixels
+  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const dy = e.deltaY * (e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? vp.h : 1)
+    zoomAt(e.clientX, e.clientY, view.current.zoom * Math.exp(-dy * 0.0015))
+  }
   const centerOnMe = () => {
     const run = useJourney.getState().run
     if (!run) return
@@ -462,6 +479,8 @@ export default function MapView() {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={(e) => pointers.current.delete(e.pointerId)}
+        onLostPointerCapture={(e) => pointers.current.delete(e.pointerId)}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerLeave={() => setHover(null)}
         onWheel={onWheel}
         style={{ width: vp.w, height: vp.h }}
@@ -505,7 +524,7 @@ export default function MapView() {
 
 
       {/* zoom */}
-      <div className="absolute right-3 top-36 z-10 flex flex-col gap-2" style={{ right: 'calc(0.75rem + env(safe-area-inset-right))' }}>
+      <div className="absolute top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2" style={{ right: 'calc(0.75rem + env(safe-area-inset-right))' }}>
         {[
           ['+', () => zoomAt(vp.w / 2, vp.h / 2, view.current.zoom * 1.6), 'Zoom in'],
           ['−', () => zoomAt(vp.w / 2, vp.h / 2, view.current.zoom / 1.6), 'Zoom out'],
