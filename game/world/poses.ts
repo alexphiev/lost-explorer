@@ -160,12 +160,20 @@ const CRUMPLE = [
   [0.86, -0.4, 0.3, 0.05, 0.2, -1.4, 0.2, 1.4, 1.6, -0.6, -0.3], // one knee up
   [1, 0, 0, 0, 0.05, 0, 0, 0.05, 0.05, 0, -0.2], // standing
 ]
+// Out of health: the knees give, you go down onto them, then forward, face down, and stay there.
+const DIE = [
+  [0, 0, 0.1, 0, 0.2, -0.4, -0.3, 0.5, 0.4, -0.4, -0.4], // swaying
+  [0.25, -0.35, 0.35, 0.08, 0.45, -1.5, -1.4, 2.1, 2.0, -0.6, -0.4], // knees buckle
+  [0.5, -0.62, 0.8, 0.2, 0.3, -1.2, -0.9, 1.8, 1.5, -1.2, -0.5], // on the knees, slumping forward
+  [0.8, -0.82, 1.45, 0.3, 0.05, -0.2, 0, 0.3, 0.5, -1.6, -0.9], // face down
+  [1, -0.85, 1.5, 0.35, 0.02, -0.1, 0.05, 0.2, 0.4, -2.4, -0.4], // still, an arm out
+]
 
 const mix = (a: number[], b: number[], w: number, k: number) => a[k] + (b[k] - a[k]) * w
 
-/** A fall: `kind` 0 = trip forward (hands and knees, lie flat, get up), 1 = crumple on a hard landing. t 0 → 1. */
+/** A fall: `kind` 0 = trip forward (lie flat, get up), 1 = crumple on a hard landing, 2 = tumble, 3 = collapse dead (stays down). t 0 → 1. */
 export function fallPose(t: number, kind: number, out: Pose) {
-  const keys = kind === 0 ? TRIP : kind === 2 ? TUMBLE : CRUMPLE
+  const keys = kind === 0 ? TRIP : kind === 2 ? TUMBLE : kind === 3 ? DIE : CRUMPLE
   let i = 0
   while (i < keys.length - 2 && t > keys[i + 1][0]) i++
   const a = keys[i]

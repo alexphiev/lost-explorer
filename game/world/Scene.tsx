@@ -19,6 +19,7 @@ import { BERRY_ENERGY, DAY_START, formatHour, HURT, hoursUsed, limitHours, minut
 
 /** metres: within this of your camp you are "at camp" (rest, sleep, the fire's warmth) */
 const CAMP_NEAR = 12
+const DEATH_DELAY_MS = 3600
 import { trailMarks, type Point, type Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
@@ -408,6 +409,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     }
     if (!active || !ready) return
     let last = performance.now()
+    let diedAt = 0 // out of health: the explorer collapses (Player), the end shows a little later
     const id = setInterval(() => {
       const now = performance.now()
       const dt = Math.min(2, (now - last) / 1000)
@@ -431,7 +433,13 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       if (visit.reserve - r.reserveLoss - r.coldLoss <= 0) r.injury += STARVING_PER_MIN * mins
       // the end: collapse, or out of time
       const used = hoursUsed({ day: visit.day, hour: visit.hour, start: clock.start }) + (secs * scale) / 3600
-      if (visit.health - r.injury <= 0 || used >= limitHours(clock)) return leaveScene(p.x, p.z, secs, false)
+      if (visit.health - r.injury <= 0) {
+        // ~1.6 s to collapse, then 2 s lying still before the end screen
+        if (!diedAt) diedAt = now
+        if (now - diedAt >= DEATH_DELAY_MS) return leaveScene(p.x, p.z, secs, false)
+        return
+      }
+      if (used >= limitHours(clock)) return leaveScene(p.x, p.z, secs, false)
       // the valley's edge: walls stop you, say why
       const edge = world.terrain.size / 2 - 60
       setAtEdge(Math.abs(p.x) > edge || Math.abs(p.z) > edge)
