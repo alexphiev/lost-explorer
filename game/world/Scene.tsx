@@ -9,6 +9,8 @@ import { useSettings } from '@/game/state/settings'
 import { runStore } from '@/game/state/run'
 import { useJourney } from '@/game/state/journey'
 import { loadStory } from '@/game/state/save'
+import { isTouchDevice } from '@/game/state/touch'
+import TouchControls from '@/game/ui/TouchControls'
 import { heightAt, sampleWorld } from '@/game/core/terrain'
 import { buildEcoGrid, placeFlora } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
@@ -271,6 +273,8 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   }, [enteredAt, active])
   // his objects carried from the levels before (and what this run found): rope, torch, tent, binoculars, fire steel
   const [kept] = useState(() => loadStory().kept)
+  // phones and tablets: on-screen controls instead of the keyboard help and the debug readouts
+  const [touch] = useState(isTouchDevice)
   const has = useCallback((id: string) => kept.includes(id) || (useJourney.getState().run?.items?.includes(id) ?? false), [kept])
   useEffect(() => {
     runStore.setState({ rope: has('rope'), torch: false, zoom: false })
@@ -730,8 +734,9 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       {/* no bearing of your own set on the map: the compass shows his (the bezel) */}
       {valley.compass && <Compass strip={compass} bearing={bearing ?? valley.bezel ?? null} his={bearing === null && valley.bezel !== undefined} />}
       {/* performance, for playtests */}
-      <div ref={perf} className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs" />
-      {nearCamp && camp && (
+      <div ref={perf} className={`pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs ${touch ? 'hidden' : ''}`} />
+      {touch && active && <TouchControls nearCamp={nearCamp && !!camp} fire={!!camp?.fire} torch={kept.includes('torch')} binoculars={kept.includes('binoculars')} muted={muted} />}
+      {nearCamp && camp && !touch && (
         <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded bg-black/55 px-3 py-1.5 text-center font-mono text-xs text-white">
           ⛺ Camp{camp.fire ? ' · 🔥' : ''} · <b>R</b> rest 1 h · <b>C</b> pack up
         </div>
@@ -746,7 +751,10 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           The valley ends here: impenetrable forest and gorges. Turn back.
         </div>
       )}
-      <div className="pointer-events-none absolute right-3 top-3 rounded bg-black/50 px-3 py-2 text-right font-mono text-sm text-white">
+      <div
+        className={`pointer-events-none absolute right-3 top-3 rounded bg-black/50 text-right font-mono text-white ${touch ? 'px-2 py-1 text-xs' : 'px-3 py-2 text-sm'}`}
+        style={touch ? { top: 'calc(0.75rem + env(safe-area-inset-top))', right: 'calc(0.75rem + env(safe-area-inset-right))' } : undefined}
+      >
         {run && (
           <div>
             {formatHour(hour % 24)} {hour % 24 >= NIGHTFALL || hour % 24 < DAY_START ? '☾' : '☀'}
@@ -760,6 +768,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
             {forceWebGL && <span className="ml-2 text-amber-300">(WebGL)</span>}
           </div>
         )}
+        {!touch && <>
         <div className="text-xs text-white/70">ZQSD/WASD/arrows · Shift run · Space jump · drag to look</div>
         <div className="text-xs text-white/90">Walk into a steep slope or a rock to climb · E climb a tree · C make camp · M map</div>
         {(['rope', 'torch', 'tent', 'binoculars'] as const).some((g) => kept.includes(g)) && (
@@ -774,6 +783,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         >
           {muted ? '🔇 sound off' : '🔊 sound on'} <span className="text-white/60">(N)</span>
         </button>
+        </>}
       </div>
       {/* contextual prompt + grip (climbing stamina), written directly by Player */}
       <div className="pointer-events-none absolute bottom-10 left-1/2 flex w-72 -translate-x-1/2 flex-col items-center gap-2 font-mono text-sm text-white">

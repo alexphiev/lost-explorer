@@ -101,7 +101,7 @@ export default function Game() {
   return (
     <>
       {center && (
-        <div className={`absolute inset-0 ${onFoot ? '' : 'invisible'}`}>
+        <div className={`absolute inset-0 touch-none select-none [-webkit-touch-callout:none] ${onFoot ? '' : 'invisible'}`}>
           <Scene key={runId} valley={valley} center={center} active={onFoot} />
         </div>
       )}

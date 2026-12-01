@@ -160,7 +160,8 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
   the line; level 1 initials and far howl
 
 ## Current task
-Story v0 PR open (the whole volume can be finished).
+Story v0 PR open (the whole volume can be finished). Mobile controls PR open (stacked on it): joystick, action
+buttons, menu buttons on touch screens (`game/ui/TouchControls.tsx`, `game/state/touch.ts`).
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,

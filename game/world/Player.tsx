@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useKeyboardControls } from '@react-three/drei'
+import { touchInput } from '@/game/state/touch'
 import { Ecctrl, type EcctrlHandle } from 'ecctrl'
 import { EcctrlCameraControls, type EcctrlCameraControlsHandle } from 'ecctrl/camera'
 import * as THREE from 'three/webgpu'
@@ -424,14 +425,16 @@ export default function Player({
     // ---- input ----
     const k = getKeys()
     const focused = document.hasFocus() // alt-tab with a key held must not keep the player running
-    input.forward = focused && k.forward
-    input.backward = focused && k.backward
-    input.leftward = focused && k.leftward
-    input.rightward = focused && k.rightward
-    input.jump = focused && k.jump
+    // keyboard, or the on-screen joystick and buttons (game/state/touch.ts)
+    const tch = touchInput
+    input.forward = (focused && k.forward) || tch.forward
+    input.backward = (focused && k.backward) || tch.backward
+    input.leftward = (focused && k.leftward) || tch.leftward
+    input.rightward = (focused && k.rightward) || tch.rightward
+    input.jump = (focused && k.jump) || tch.jump
     const hp = health - runStore.getState().injury
     const hurt = hp < HURT
-    input.run = focused && k.run && !hurt // too hurt to run
+    input.run = ((focused && k.run) || tch.run) && !hurt // too hurt to run
     const jumpPressed = input.jump && !g.jumpHeld
     g.jumpHeld = input.jump
     const ePressed = g.ePressed
@@ -625,7 +628,7 @@ export default function Player({
             g.climbY = P.y
           }
         }
-        if (hurt && anyMove && focused && k.run) prompt = 'Too hurt to run'
+        if (hurt && anyMove && ((focused && k.run) || tch.run)) prompt = 'Too hurt to run'
       }
       // ---- falls while running: into a trunk / rock / stump, over a log, down a steep slope, on wet stones ----
       g.safeT -= dt
