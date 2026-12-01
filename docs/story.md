@@ -295,6 +295,11 @@ tail motion computed in code, `game/world/poses.ts` style), no imported rigs. Ea
 alarm. Spawned near the player by ecotope and hour (like ground cover), despawned far away. Cheap: a handful at
 a time.
 
+**Built (first pass):** `game/world/Animals.tsx`. Red deer herds (2–4, sometimes a stag) spawn 130–260 m away
+in meadows, edges and open woods, graze and wander, raise their heads and face you within ~70 m, bolt ~160 m
+away within ~42 m (farther if you run), never into water; dropped beyond 340 m, at most 2 herds. Small birds
+burst out of a tree crown 8–26 m away as you pass (likelier when you move fast), fly off and vanish after 7 s.
+
 ### 10.3 Order
 Deer and birds first (most life for the effort, and they work as wolf warnings), then wolves, then the rest.
 
