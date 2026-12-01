@@ -44,7 +44,7 @@ The clue kinds of `game/core/goals.ts` already fit; their journal lines get rewr
 **Intro line:** *"You follow the GR, as planned."* Nothing else. In the journal, a photo can be opened: two
 brothers at the start of the same trail, years ago. Not explained.
 
-**Two ways in, not one** (built): the GR does **not** lead to the house. It runs on (~3.6 km of switchbacks) to a
+**Two ways in, not one** (built): the GR does **not** lead to the house. It runs on (~3.6 km of switchbacks; the closure is 600–800 m from the start as the crow flies) to a
 closure: a rockfall, a barrier, and pinned on the board a faded **missing-person notice** with your brother's
 face, "last seen near the old farm house", pointing to it. The attentive player gets there sooner: at ~60 % of the
 trail one post's arrow lies in the grass, **cut clean with a knife** ("Someone wanted the trail to end here"), and
@@ -198,7 +198,7 @@ thicket). His traces lie on the line. The HUD compass shows the bezel when you h
 
 **The setup.** The compass found in level 1 shows its bezel set to a bearing (the number comes from level 2). Level 2 starts at the house's side of
 the valley, the boat lies ~1.5 km away on that bearing, by the big river. The HUD compass strip now exists (it
-was hidden in level 1) and marks 47°.
+was hidden in level 1) and marks the bezel's bearing.
 
 **Obstacles across the line** (each forces a detour, then a way back to the bearing):
 | Obstacle | What it asks | Technique it teaches |
@@ -340,6 +340,6 @@ No morality meter, no lecture: one radio, one gesture.
    strip hidden in level 1, given at its end.
 2. The ruin and its fire steel; fire at camps only with the fire steel.
 3. The end-of-level completion screen.
-4. Level 2 laid out on the 47° bearing with its obstacles (§8), and the freshness props (§7.3).
+4. Level 2 laid out on the bezel's bearing with its obstacles (§8), and the freshness props (§7.3).
 5. Animals: deer and birds (§10.3).
 6. Wolves: detailed gameplay design doc, then build (§9.6).
