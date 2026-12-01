@@ -65,6 +65,12 @@ const FOREARM = 0.31
 const HAND_R = 0.05
 // climbing holds: limbs move in diagonal pairs (0 = left hand + right foot, 1 = right hand + left foot)
 const HOLD_STEP = 0.45 // a planted limb this far from its ideal hold (body moved on) lets its pair reach again
+// camera auto-follow (see the camera section): starts after moving CAM_FOLLOW_DELAY s, waits CAM_FOLLOW_AFTER_DRAG ms
+// after a mouse drag, eases at CAM_FOLLOW_RATE (1/s), never swings more than CAM_FOLLOW_MAX_TURN (walking back)
+const CAM_FOLLOW_DELAY = 0.35
+const CAM_FOLLOW_AFTER_DRAG = 1500
+const CAM_FOLLOW_RATE = 2.2
+const CAM_FOLLOW_MAX_TURN = 2.4
 const HEAD_YAW_MAX = 1.22 // ±70°: how far the head turns toward where the camera looks
 const HEAD_TURN_BACK = 2.2 // looking further back than ~125°: the head turns back to the front
 const HOLD_LEAD = 0.25 // new holds land this far ahead in the direction of travel
@@ -262,6 +268,21 @@ export default function Player({
 }) {
   const ecctrl = useRef<EcctrlHandle>(null)
   const cam = useRef<EcctrlCameraControlsHandle>(null)
+  /** last time the player dragged the camera (ms): auto-follow waits after it */
+  const camTouched = useRef(0)
+  useEffect(() => {
+    const c = cam.current
+    if (!c) return
+    const touch = () => {
+      camTouched.current = performance.now()
+    }
+    c.addEventListener('control', touch)
+    c.addEventListener('controlstart', touch)
+    return () => {
+      c.removeEventListener('control', touch)
+      c.removeEventListener('controlstart', touch)
+    }
+  }, [])
   const root = useRef<THREE.Group>(null)
   const body = useRef<THREE.Group>(null)
   const torso = useRef<THREE.Group>(null)
@@ -333,6 +354,7 @@ export default function Player({
     fallT: 0,
     fallDur: 1.6,
     regenWait: 0, // s before energy comes back after an effort
+    camFollow: 0, // 0..1: how long you have been moving without touching the camera (auto-follow starts at 1)
     fallKind: 0, // 0 trip forward, 1 crumple (hard landing), 2 tumble (rolls down a steep slope)
     fallVx: 0,
     fallVz: 0,
@@ -1332,6 +1354,23 @@ export default function Player({
 
     // ================= camera =================
     cam.current?.moveTo(P.x, P.y + 0.6, P.z, true)
+    // auto-follow: while you walk or swim without touching the mouse, the camera swings back behind the
+    // explorer, smoothly, after a short pause (as in most third-person games), so the game plays on the keys
+    // alone. Walking toward the camera doesn't spin it round; any mouse drag takes over for a moment.
+    if (cam.current && (g.mode === 'ground' || g.mode === 'swim')) {
+      const v = e.currLinVel
+      const sp = Math.hypot(v.x, v.z)
+      g.camFollow = sp > 0.6 && performance.now() - camTouched.current > CAM_FOLLOW_AFTER_DRAG ? Math.min(1, g.camFollow + dt / CAM_FOLLOW_DELAY) : 0
+      if (g.camFollow >= 1) {
+        const f = e.bodyZAxis
+        const behind = Math.atan2(f.x, f.z) + Math.PI
+        const delta = wrapAngle(behind - cam.current.azimuthAngle)
+        if (Math.abs(delta) < CAM_FOLLOW_MAX_TURN) {
+          const k = 1 - Math.exp(-dt * CAM_FOLLOW_RATE * clamp(sp / 3, 0.5, 1.5))
+          cam.current.rotate(delta * k, 0, false)
+        }
+      }
+    }
     const c = st.camera as THREE.PerspectiveCamera
     const tx = P.x
     const ty = P.y + 0.6
