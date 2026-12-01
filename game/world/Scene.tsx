@@ -735,7 +735,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       {valley.compass && <Compass strip={compass} bearing={bearing ?? valley.bezel ?? null} his={bearing === null && valley.bezel !== undefined} />}
       {/* performance, for playtests */}
       <div ref={perf} className={`pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 font-mono text-xs ${touch ? 'hidden' : ''}`} />
-      {touch && active && <TouchControls nearCamp={nearCamp && !!camp} torch={kept.includes('torch')} binoculars={kept.includes('binoculars')} muted={muted} />}
+      {touch && active && <TouchControls nearCamp={nearCamp && !!camp} fire={!!camp?.fire} torch={kept.includes('torch')} binoculars={kept.includes('binoculars')} muted={muted} />}
       {nearCamp && camp && !touch && (
         <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded bg-black/55 px-3 py-1.5 text-center font-mono text-xs text-white">
           ⛺ Camp{camp.fire ? ' · 🔥' : ''} · <b>R</b> rest 1 h · <b>C</b> pack up
@@ -751,7 +751,10 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           The valley ends here: impenetrable forest and gorges. Turn back.
         </div>
       )}
-      <div className={`pointer-events-none absolute right-3 top-3 rounded bg-black/50 text-right font-mono text-white ${touch ? 'px-2 py-1 text-xs' : 'px-3 py-2 text-sm'}`}>
+      <div
+        className={`pointer-events-none absolute right-3 top-3 rounded bg-black/50 text-right font-mono text-white ${touch ? 'px-2 py-1 text-xs' : 'px-3 py-2 text-sm'}`}
+        style={touch ? { top: 'calc(0.75rem + env(safe-area-inset-top))', right: 'calc(0.75rem + env(safe-area-inset-right))' } : undefined}
+      >
         {run && (
           <div>
             {formatHour(hour % 24)} {hour % 24 >= NIGHTFALL || hour % 24 < DAY_START ? '☾' : '☀'}

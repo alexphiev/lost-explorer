@@ -1,6 +1,6 @@
 'use client'
-import { useRef } from 'react'
-import { pressKey, touchInput } from '@/game/state/touch'
+import { useEffect, useRef } from 'react'
+import { pressKey, releaseTouch, touchInput } from '@/game/state/touch'
 
 const STICK_R = 56 // px: how far the knob travels
 const DIR = 0.38 // share of the travel before a direction counts (8 directions, like the arrow keys)
@@ -20,8 +20,11 @@ function Joystick() {
   }
   return (
     <div
-      className="pointer-events-auto absolute bottom-6 left-6 h-36 w-36 touch-none select-none rounded-full border-2 border-white/30 bg-white/10"
+      className="pointer-events-auto absolute h-36 w-36 touch-none select-none rounded-full border-2 border-white/30 bg-white/10"
+      style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom))', left: 'calc(1.5rem + env(safe-area-inset-left))' }}
       onPointerDown={(e) => {
+        e.preventDefault()
+        if (origin.current) return // a second finger on the stick doesn't take it over
         const r = e.currentTarget.getBoundingClientRect()
         origin.current = { x: r.left + r.width / 2, y: r.top + r.height / 2, id: e.pointerId }
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -38,11 +41,13 @@ function Joystick() {
         const l = Math.max(STICK_R, Math.hypot(dx, dy))
         set(dx / l, dy / l)
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        if (origin.current?.id !== e.pointerId) return
         origin.current = null
         set(0, 0)
       }}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
+        if (origin.current?.id !== e.pointerId) return
         origin.current = null
         set(0, 0)
       }}
@@ -76,15 +81,31 @@ function Btn({ label, sub, onDown, onUp, big = false }: { label: string; sub?: s
  * Phone and tablet controls: joystick bottom left, actions bottom right (jump, climb / look around, camp, rest,
  * torch, binoculars), menu buttons top left (menu, map, sound). Drag anywhere else to turn the camera, pinch to zoom.
  */
-export default function TouchControls({ nearCamp, torch, binoculars, muted }: { nearCamp: boolean; torch: boolean; binoculars: boolean; muted: boolean }) {
+export default function TouchControls({ nearCamp, fire, torch, binoculars, muted }: { nearCamp: boolean; fire: boolean; torch: boolean; binoculars: boolean; muted: boolean }) {
+  // unmounted with a finger still down (map opened, scene left): nothing stays pushed, the binoculars come down
+  useEffect(() => {
+    const blur = () => releaseTouch()
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('blur', blur)
+      releaseTouch()
+      pressKey('b', 'keyup')
+    }
+  }, [])
   return (
-    <div className="pointer-events-none absolute inset-0 z-10" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div className="pointer-events-none absolute inset-0 z-10">
       <Joystick />
-      <div className="absolute bottom-6 right-5 flex items-end gap-3">
+      {nearCamp && (
+        <div className="absolute left-1/2 -translate-x-1/2 rounded bg-black/45 px-3 py-1 font-mono text-xs text-white" style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}>
+          ⛺ Camp{fire ? ' · 🔥' : ''}
+        </div>
+      )}
+      <div className="absolute flex items-end gap-3" style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom))', right: 'calc(1.25rem + env(safe-area-inset-right))' }}>
         <div className="flex flex-col gap-3">
           {binoculars && <Btn label="B" sub="look far" onDown={() => pressKey('b')} onUp={() => pressKey('b', 'keyup')} />}
           {torch && <Btn label="T" sub="torch" onDown={() => pressKey('t')} />}
-          <Btn label={nearCamp ? 'R' : 'C'} sub={nearCamp ? 'rest' : 'camp'} onDown={() => pressKey(nearCamp ? 'r' : 'c')} />
+          {nearCamp && <Btn label="R" sub="rest" onDown={() => pressKey('r')} />}
+          <Btn label="C" sub={nearCamp ? 'pack up' : 'camp'} onDown={() => pressKey('c')} />
         </div>
         <div className="flex flex-col items-center gap-3">
           <Btn label="E" sub="climb" onDown={() => pressKey('e')} />
@@ -100,7 +121,7 @@ export default function TouchControls({ nearCamp, torch, binoculars, muted }: { 
           />
         </div>
       </div>
-      <div className="absolute left-3 top-3 flex gap-2" style={{ marginTop: 'env(safe-area-inset-top)' }}>
+      <div className="absolute flex gap-2" style={{ top: 'calc(0.75rem + env(safe-area-inset-top))', left: 'calc(0.75rem + env(safe-area-inset-left))' }}>
         <a href="/" className="pointer-events-auto rounded bg-black/45 px-3 py-2 font-mono text-xs text-white">
           ← Menu
         </a>

@@ -4,6 +4,12 @@
  */
 export const touchInput = { forward: false, backward: false, leftward: false, rightward: false, run: false, jump: false }
 
+/** Let go of everything (controls unmounted, window left): nothing stays pushed. */
+export function releaseTouch() {
+  touchInput.forward = touchInput.backward = touchInput.leftward = touchInput.rightward = false
+  touchInput.run = touchInput.jump = false
+}
+
 /** A touch screen without a mouse: show the on-screen controls, hide the keyboard help. */
 export function isTouchDevice(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
