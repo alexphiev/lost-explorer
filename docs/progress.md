@@ -161,10 +161,10 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
   the line; level 1 initials and far howl
 
 ## Current task
-Map view PR open: the map alone, full screen, zoom (wheel, pinch, +/−) and pan, tap to set a bearing; the journal
+Map view (#67, merged): the map alone, full screen, zoom (wheel, pinch, +/−) and pan, tap to set a bearing; the journal
 is its own panel (J). On touch screens the map button sits with the actions, E shows only when it does something,
 camp only when you stand still. Tree climbing questioned in #66.
-Level 1 playtest PR open (stacked on the map PR): clearings round clues, GR turn signs on bends, read card by a
+Level 1 playtest PR open (#69): clearings round clues, GR turn signs on bends, read card by a
 clue, short "new clue" note, facing cone and no clue arrows on the map, closer default zoom, thorns slow you only
 inside a bush. Follow-ups in #68.
 
