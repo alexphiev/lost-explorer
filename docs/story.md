@@ -339,12 +339,11 @@ Two moments, one decision:
 
 No morality meter, no lecture: one radio, one gesture.
 
-## 13. What to build first (proposal)
+## 13. What to build first
 
-1. Level 1 arrival becomes the abandoned house (goal kind `house`), the message and the compass; the compass
-   strip hidden in level 1, given at its end.
-2. The ruin and its fire steel; fire at camps only with the fire steel.
-3. The end-of-level completion screen.
-4. Level 2 laid out on the bezel's bearing with its obstacles (§8), and the freshness props (§7.3).
-5. Animals: deer and birds (§10.3).
-6. Wolves: detailed gameplay design doc, then build (§9.6).
+Done: 1. level 1 house, note and compass (#54) · 2. ruin and fire steel (#54) · 3. completion screen (#54) ·
+4. level 2 on the bearing (#55; landmarks and freshness props not yet) · 5. deer and birds (#56) · 6. wolves
+designed (`docs/wolves.md`, #57), not built.
+
+**Next: see the "Suggested order" in `docs/story-map.md`** (level 6 ending first), also listed in
+`docs/progress.md` → Next action.

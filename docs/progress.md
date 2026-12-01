@@ -146,11 +146,29 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] Shadows: intensity 0.62, shadow camera snapped to texels in light space (no crawling edges while walking)
 - Not measured: the per-level limits (35–45 min) need a playtest
 
+## Story volume 1 (docs/story.md, docs/story-map.md)
+- [x] Level 1 prologue: GR to a closure with a missing-person notice, the cut arrow and his prints, the abandoned house, his note and compass, no compass strip in level 1 (#54)
+- [x] Ruin and fire steel side quest; camp fires need it where the level offers it (#54)
+- [x] Completion screen: main 50 / side quests 30 / his traces 20 (#54)
+- [x] Level 2 on his compass's bearing: the boat where the straight line crosses the most varied obstacles (#55)
+- [x] Animals, first pass: deer herds and birds (#56)
+- [x] Wolves designed, not built (docs/wolves.md, #57); story map with a flowchart per level (#59)
+- [x] Camera swings back behind the explorer while moving (#58)
+
 ## Current task
-None. Redesign tasks 1–4 in PR #41, 5–6 in the follow-up PR; waiting for playtest.
+None. Open: #60 (fine ground relief), #62 (this doc update and the performance plan).
 
 ## Next action
-Continue the redesign tasks in order; one PR when the new loop is playable.
+Story, in the order of `docs/story-map.md` ("Suggested order"):
+1. Level 6 ending: his handmade cabin as the goal, the meeting, the compass gesture, the night by the fire.
+2. Level 3: the first misleading trace and its tell; the rope from level 2 on the cliff band.
+3. Level 4: the radio and its choice (helicopter in 6).
+4. Objects carried over between levels (compass, rope, torch, tent, binoculars).
+5. Level 2: a landmark after each obstacle; his traces written as his.
+6. Wolves (`docs/wolves.md`), after 3, 4 and 6 have their story beats. Open question: can wolves end a level?
+7. Level 1: initials on a post, the photo in the journal, the far howl on the end screen.
+
+Also open: water vanishing at some camera angles (#53); performance plan for later (`docs/perf-plan.md`, #61).
 
 ## Blockers
 None.
