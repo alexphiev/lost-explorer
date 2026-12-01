@@ -1,6 +1,7 @@
 import type { RunState } from '@/game/core/travel'
 import type { Point } from '@/game/core/valley'
 import type { Story } from '@/game/core/story'
+import { levelById } from '@/game/core/levels'
 
 /**
  * Local save (browser localStorage, no account): unlocked levels, best times, and the run in progress per valley.
@@ -55,7 +56,10 @@ function write(key: string, value: unknown) {
 
 export function loadProgress(): Progress {
   const p = read<Progress>(PROGRESS_KEY)
-  return { unlocked: Math.max(1, p?.unlocked ?? 1), best: p?.best ?? {}, story: { kept: [], ...p?.story } }
+  // saves from before the story: give back the main objects of the levels already won (not the side finds)
+  const won = Object.keys(p?.best ?? {}).map(Number)
+  const kept = p?.story?.kept ?? won.map((id) => levelById(id)?.spec.reward?.id).filter((x): x is string => !!x)
+  return { unlocked: Math.max(1, p?.unlocked ?? 1), best: p?.best ?? {}, story: { ...p?.story, kept } }
 }
 
 /** The story so far (carried objects, choices made). */
