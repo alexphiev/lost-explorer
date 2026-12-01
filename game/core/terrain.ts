@@ -82,6 +82,10 @@ export function createHeightField(seed: string, geo: Geography = 'mountain'): He
   const valleys = createNoise2D(rng)
   const ridgeNoise = createNoise2D(rng)
   const detail = createNoise2D(rng)
+  // fine ground relief (its own random stream: everything else in the valley stays as it was)
+  const fineRng = makeRng(seed, 'fine')
+  const fine = createNoise2D(fineRng)
+  const rough = createNoise2D(fineRng)
   const wet = createNoise2D(rng)
   const macro = createNoise2D(rng)
   // "Water flows downhill, towards people": a gentle regional tilt toward the exit.
@@ -124,6 +128,10 @@ export function createHeightField(seed: string, geo: Geography = 'mountain'): He
 
     // Small bumps
     h += (low ? 1.2 : 2.5) * detail(x / 35, z / 35)
+    // Fine relief, ~12 m hummocks: the ground reads uneven up close instead of smooth facets. Gentle on most
+    // ground (±0.25 m, slopes < ~0.15 so camps and paths stay walkable), rougher in patches (±0.6 m)
+    const patch = Math.max(0, Math.min(1, (rough(x / 160, z / 160) - 0.1) * 1.6))
+    h += (low ? 0.6 : 1) * (0.25 + 0.35 * patch) * (fine(x / 12, z / 12) * 0.8 + fine(x / 5 + 31, z / 5 - 17) * 0.2)
     return h
   }
 
