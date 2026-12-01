@@ -52,7 +52,7 @@ export const GOALS: Record<GoalKind, GoalDef> = {
     reach: 4,
     note: ["If you're the one reading this:", "don't look for me.", "I'm not lost. I left.", 'Go home. I mean it.'],
     reply: 'No. Not this time.',
-    reward: 'His compass. Its bezel is set to 47°.',
+    reward: 'His compass. Its bezel is set to a bearing, as if he meant to follow it.',
   },
   cabin: {
     name: "Forester's cabin",

@@ -191,9 +191,14 @@ Following a bearing on open ground is trivial: hold the heading, walk. Level 2 i
 line is never walkable for long**, and getting back onto it is the game. It also teaches real orienteering,
 without a tutorial.
 
-**The setup.** The compass found in level 1 shows its bezel set to 47°. Level 2 starts at the house's side of
+**Built (first pass):** the boat spot is chosen among the river banks 0.9–1.5 km away so that the straight
+line from the start crosses the most varied obstacles (water, thickets, steep ground, bogs: variety weighs more
+than count); the bezel is that line's bearing (level 2: 63°, line through bogs, eight water crossings, a
+thicket). His traces lie on the line. The HUD compass shows the bezel when you haven't set a bearing of your own.
+
+**The setup.** The compass found in level 1 shows its bezel set to a bearing (the number comes from level 2). Level 2 starts at the house's side of
 the valley, the boat lies ~1.5 km away on that bearing, by the big river. The HUD compass strip now exists (it
-was hidden in level 1) and marks 47°.
+was hidden in level 1) and marks the bezel's bearing.
 
 **Obstacles across the line** (each forces a detour, then a way back to the bearing):
 | Obstacle | What it asks | Technique it teaches |
@@ -335,6 +340,6 @@ No morality meter, no lecture: one radio, one gesture.
    strip hidden in level 1, given at its end.
 2. The ruin and its fire steel; fire at camps only with the fire steel.
 3. The end-of-level completion screen.
-4. Level 2 laid out on the 47° bearing with its obstacles (§8), and the freshness props (§7.3).
+4. Level 2 laid out on the bezel's bearing with its obstacles (§8), and the freshness props (§7.3).
 5. Animals: deer and birds (§10.3).
 6. Wolves: detailed gameplay design doc, then build (§9.6).

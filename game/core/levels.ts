@@ -18,6 +18,12 @@ export interface LevelSpec {
   time?: LevelTime
   /** false: no compass yet (level 1: you find his at the end) */
   compass?: boolean
+  /**
+   * The goal lies on a compass bearing from the start (his compass's bezel): the spot is chosen so the straight
+   * line crosses as many different obstacles as possible (water, thickets, steep ground, bogs). `intro` may use
+   * {bezel}. For a boat goal (the spot is a bank of the big river); otherwise ignored.
+   */
+  bearing?: boolean
   /** side quests: what can be found on the way (not needed to finish), by item id */
   sides?: { id: string; name: string }[]
 }
@@ -78,8 +84,11 @@ export const LEVELS: Level[] = [
     spec: {
       geography: 'lowland',
       goal: 'boat',
-      distance: [700, 900],
+      distance: [900, 1500],
       clues: ['tin', 'fireflies', 'line'],
+      // his compass's bezel: the boat is on that bearing, the straight line is never walkable for long
+      bearing: true,
+      intro: 'His compass, the bezel set to {bezel}°. He meant to follow that bearing. So do you: straight lines are never easy here.',
       // golden hour over the river, then dusk: the fireflies only show once it is dark
       time: { start: 19, scale: 4, limitMin: 40, end: 'Deep night on the cold river plain. You can’t go on. You did not make it.' },
     },

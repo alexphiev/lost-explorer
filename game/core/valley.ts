@@ -30,6 +30,8 @@ export interface Valley {
   time: LevelTime
   /** the compass strip in 3D (false in level 1: you find his at the end) */
   compass: boolean
+  /** degrees: the bearing his compass is set to (the goal's bearing from the start), on bearing levels */
+  bezel?: number
   /** level 1: the ruin where he slept, a little off the GR (his stove, and the fire steel: a side quest) */
   ruin?: Point
   /** a fire needs the fire steel in this level (it can be found here) */
@@ -239,9 +241,12 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   const cell = map.size / map.segments
   const index = (x: number, z: number) => Math.round((z + map.size / 2) / cell) * n + Math.round((x + map.size / 2) / cell)
   const site = { field, map, ok, index }
-  let goal = placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
+  // bearing levels (the goal is a boat on the big river): the spot is chosen for its straight line from the start
+  const onBearingGoal = spec.bearing && spec.goal === 'boat' ? placeOnBearing(site, spec) : null
+  const onBearing = !!onBearingGoal
+  let goal = onBearingGoal ?? placeGoal(site, spec) ?? placeGoal(site, { ...spec, distance: [450, 1300] }) ?? { ...placeGoal(site, { ...DEFAULT_SPEC, distance: [450, 1300] })!, kind: spec.goal }
   const trail = spec.trail ? layTrail(site, goal, seed) : undefined
-  const clues = trail ? waymarks(site, trail) : placeClues(site, seed, spec, goal, parent)
+  const clues = trail ? waymarks(site, trail) : placeClues(site, seed, spec, goal, parent, onBearing)
   // level 1: the GR doesn't lead to the end. It runs on to a closure; the house is off the trail, reached from
   // the post whose arrow he cut (his boot prints) or from the closure's missing-person notice
   if (trail && spec.goal === 'house') {
@@ -254,7 +259,10 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   const ruin = trail && spec.goal === 'house' ? placeRuin(site, seed, trail) : undefined
   // camps need the fire steel only where the level offers one (until items carry over from level to level)
   const fireSteel = !!spec.sides?.some((x) => x.id === 'firesteel')
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro: spec.intro, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  // the bezel only if the goal really was chosen on a bearing (else no bearing at all)
+  const bezel = onBearing ? Math.round(bearingOf(goal.x, goal.z)) % 360 : undefined
+  const intro = spec.intro?.replaceAll('{bezel}', String(bezel ?? ''))
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**
@@ -564,19 +572,82 @@ function placeGoal(s: SiteInfo, spec: LevelSpec): Goal | null {
   return best
 }
 
+/**
+ * Bearing levels: of all the boat spots along the big river that can be reached on foot, the one whose straight
+ * line from the start crosses the most varied obstacles: water to cross, thickets, ground too steep, bogs (each
+ * kind counted once per stretch, the variety weighs more than the count). Following the bearing then means
+ * detours and getting back on the line, never a walk.
+ */
+function placeOnBearing(s: SiteInfo, spec: LevelSpec): Goal | null {
+  const { field } = s
+  const [rMin, rMax] = spec.distance
+  let best: Goal | null = null
+  let bestScore = -Infinity
+  const lineScore = (gx: number, gz: number) => {
+    const d = Math.hypot(gx, gz)
+    const steps = Math.ceil(d / 8)
+    const kinds = new Set<string>()
+    let stretches = 0
+    let prev = ''
+    for (let k = 4; k < steps - 2; k++) {
+      const x = (gx * k) / steps
+      const z = (gz * k) / steps
+      const h = field.height(x, z)
+      const here =
+        field.water(x, z) > h ? 'water'
+        : field.scrub(x, z) ? 'thicket'
+        : slopeAt(s.map, x, z) > MAX_UPHILL ? 'steep'
+        : field.moisture(x, z) > 0.82 ? 'bog'
+        : ''
+      if (here && here !== prev) {
+        kinds.add(here)
+        stretches++
+      }
+      prev = here
+    }
+    return kinds.size * 4 + Math.min(stretches, 8)
+  }
+  for (const r of field.rivers.reaches) {
+    if (!r.river) continue
+    for (let i = 0; i < r.n; i += 4) {
+      if (!r.wet[i]) continue
+      for (const side of [1, -1]) {
+        const off = r.halfW[i] + 6
+        const x = r.x[i] - r.dz[i] * off * side
+        const z = r.z[i] + r.dx[i] * off * side
+        const d = Math.hypot(x, z)
+        if (d < rMin || d > rMax || Math.abs(x) > s.map.size / 2 - 100 || Math.abs(z) > s.map.size / 2 - 100) continue
+        if (!standable(s, x, z, 0.35) || !s.ok[s.index(x, z)]) continue
+        const score = lineScore(x, z)
+        if (score > bestScore) {
+          bestScore = score
+          best = { kind: spec.goal, x, z, rotation: Math.atan2(r.dx[i], r.dz[i]) }
+        }
+      }
+    }
+  }
+  return best
+}
+
 function bearingOf(x: number, z: number): number {
   return ((Math.atan2(x, -z) * 180) / Math.PI + 360) % 360
 }
 
 /** Clues along a walkable route from the start to the goal, nudged sideways so the route isn't a straight line. */
-function placeClues(s: SiteInfo, seed: string, spec: LevelSpec, goal: Goal, parent: Int32Array): Clue[] {
+function placeClues(s: SiteInfo, seed: string, spec: LevelSpec, goal: Goal, parent: Int32Array, onLine = false): Clue[] {
   const c = spec.clues.length
   if (c === 0) return []
   const n = s.map.segments + 1
   const cell = s.map.size / s.map.segments
   const route: Point[] = []
-  for (let i = s.index(goal.x, goal.z); i >= 0 && route.length < n * n; i = parent[i]) {
-    route.push({ x: (i % n) * cell - s.map.size / 2, z: Math.floor(i / n) * cell - s.map.size / 2 })
+  if (onLine) {
+    // bearing levels: his traces lie on the bearing line itself (he followed it), not on the easy way round
+    const steps = Math.max(1, Math.ceil(Math.hypot(goal.x, goal.z) / 10))
+    for (let k = steps; k >= 0; k--) route.push({ x: (goal.x * k) / steps, z: (goal.z * k) / steps })
+  } else {
+    for (let i = s.index(goal.x, goal.z); i >= 0 && route.length < n * n; i = parent[i]) {
+      route.push({ x: (i % n) * cell - s.map.size / 2, z: Math.floor(i / n) * cell - s.map.size / 2 })
+    }
   }
   route.reverse() // start → goal
   if (route.length < 4) return []
@@ -600,6 +671,18 @@ function placeClues(s: SiteInfo, seed: string, spec: LevelSpec, goal: Goal, pare
       if (h > bestH) {
         bestH = h
         spot = { x, z }
+      }
+    }
+    // nothing dry and walkable close by (a line through bogs and water): look farther, never in the water
+    for (let r = 120; bestH === -Infinity && r <= 300; r += 30) {
+      for (let a = 0; a < 16; a++) {
+        const x = p.x + Math.cos((a / 16) * Math.PI * 2) * r
+        const z = p.z + Math.sin((a / 16) * Math.PI * 2) * r
+        if (standable(s, x, z, 0.5)) {
+          spot = { x, z }
+          bestH = 0
+          break
+        }
       }
     }
     spots.push(spot)
