@@ -1,5 +1,7 @@
 import type { RunState } from '@/game/core/travel'
 import type { Point } from '@/game/core/valley'
+import type { Story } from '@/game/core/story'
+import { levelById } from '@/game/core/levels'
 
 /**
  * Local save (browser localStorage, no account): unlocked levels, best times, and the run in progress per valley.
@@ -20,6 +22,8 @@ export interface Progress {
   /** highest unlocked level id */
   unlocked: number
   best: Record<number, Best>
+  /** volume 1's story: objects carried over, the radio and compass choices */
+  story: Story
 }
 
 export interface SavedRun {
@@ -52,7 +56,20 @@ function write(key: string, value: unknown) {
 
 export function loadProgress(): Progress {
   const p = read<Progress>(PROGRESS_KEY)
-  return { unlocked: Math.max(1, p?.unlocked ?? 1), best: p?.best ?? {} }
+  // saves from before the story: give back the main objects of the levels already won (not the side finds)
+  const won = Object.keys(p?.best ?? {}).map(Number)
+  const kept = p?.story?.kept ?? won.map((id) => levelById(id)?.spec.reward?.id).filter((x): x is string => !!x)
+  return { unlocked: Math.max(1, p?.unlocked ?? 1), best: p?.best ?? {}, story: { ...p?.story, kept } }
+}
+
+/** The story so far (carried objects, choices made). */
+export const loadStory = (): Story => loadProgress().story
+
+/** A choice made on an end screen (radio, compass). */
+export function saveStory(patch: Partial<Story>) {
+  const p = loadProgress()
+  p.story = { ...p.story, ...patch }
+  write(PROGRESS_KEY, p)
 }
 
 /** fog values are 0..2: four cells per byte, base64 */
@@ -98,9 +115,10 @@ export function clearRun(seed: string) {
   } catch {}
 }
 
-/** A level was won: unlock the next one, keep the best time. Returns the previous best. */
-export function recordWin(level: number, result: Best): { previous: Best | null; progress: Progress } {
+/** A level was won: unlock the next one, keep the best time and what you found (carried over). Returns the previous best. */
+export function recordWin(level: number, result: Best, found: string[] = []): { previous: Best | null; progress: Progress } {
   const p = loadProgress()
+  p.story.kept = [...new Set([...p.story.kept, ...found])]
   const previous = p.best[level] ?? null
   if (!previous || result.seconds < previous.seconds) p.best[level] = result
   p.unlocked = Math.max(p.unlocked, level + 1)

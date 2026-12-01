@@ -1,13 +1,14 @@
 'use client'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Vector3 } from 'three/webgpu'
+import { SpotLight, Vector3 } from 'three/webgpu'
 import { KeyboardControls } from '@react-three/drei'
 import { Physics } from '@react-three/rapier'
 import { createRenderer } from '@/game/render/renderer'
 import { useSettings } from '@/game/state/settings'
 import { runStore } from '@/game/state/run'
 import { useJourney } from '@/game/state/journey'
+import { loadStory } from '@/game/state/save'
 import { heightAt, sampleWorld } from '@/game/core/terrain'
 import { buildEcoGrid, placeFlora } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
@@ -268,6 +269,35 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       runStore.getState().sceneEnteredAt = 0
     }
   }, [enteredAt, active])
+  // his objects carried from the levels before (and what this run found): rope, torch, tent, binoculars, fire steel
+  const [kept] = useState(() => loadStory().kept)
+  const has = useCallback((id: string) => kept.includes(id) || (useJourney.getState().run?.items?.includes(id) ?? false), [kept])
+  useEffect(() => {
+    runStore.setState({ rope: has('rope'), torch: false, zoom: false })
+  }, [has])
+  useEffect(() => {
+    if (!active) return
+    const down = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase()
+      if (e.repeat) return
+      if (k === 't' && has('torch')) runStore.setState({ torch: !runStore.getState().torch })
+      else if (k === 'b' && has('binoculars')) runStore.setState({ zoom: true })
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'b') runStore.setState({ zoom: false })
+    }
+    // the B key released elsewhere (map, another window) must not leave the view zoomed
+    const blur = () => runStore.setState({ zoom: false })
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+      blur()
+    }
+  }, [active, has])
   const [elapsed, setElapsed] = useState(0)
   const [atEdge, setAtEdge] = useState(false)
   const compass = useRef<HTMLDivElement>(null)
@@ -281,6 +311,13 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const grid = buildEcoGrid(terrain, valley.field, valley.ecology)
     const flora = placeFlora(terrain, valley.field, valley.seed, grid)
     const vegetation = { ...flora, bushes: placeScrub(terrain, valley.field, valley.seed), grass: [] as Instance[], flowers: [] as Instance[] }
+    // his cabin stands in a clearing he made: no tree, rock or thorn bush on it or his garden
+    if (valley.goal.kind === 'home') {
+      const gx = valley.goal.x - terrain.centerX
+      const gz = valley.goal.z - terrain.centerZ
+      const clear = (l: Instance[]) => l.filter((it) => (it.x - gx) ** 2 + (it.z - gz) ** 2 > 16 * 16)
+      Object.assign(vegetation, { conifers: clear(vegetation.conifers), broadleaves: clear(vegetation.broadleaves), rocks: clear(vegetation.rocks), bushes: clear(vegetation.bushes) })
+    }
     const ruin = valley.ruin ? { x: valley.ruin.x - terrain.centerX, z: valley.ruin.z - terrain.centerZ } : null
     // appear where you stood on the map, or the nearest flat, safe ground
     const run = useJourney.getState().run
@@ -389,7 +426,8 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       r.night = dark ? 1 : 0
       const c = useJourney.getState().run?.camp
       const atCamp = c ? Math.hypot(c.x - p.x, c.z - p.z) < CAMP_NEAR : false
-      if (dark) r.coldLoss += NIGHT_COLD_PER_MIN * mins * (atCamp ? (c!.fire ? 0 : 0.5) : 1)
+      // at camp: a fire keeps you warm; without one, his tent (level 4 on) halves the cold again
+      if (dark) r.coldLoss += NIGHT_COLD_PER_MIN * mins * (atCamp ? (c!.fire ? 0 : has('tent') ? 0.25 : 0.5) : 1)
       // hunger wears the reserve; once it is empty (not just out of breath), health goes
       r.reserveLoss += RESERVE_HUNGER_PER_MIN * mins
       if (visit.reserve - r.reserveLoss - r.coldLoss <= 0) r.injury += STARVING_PER_MIN * mins
@@ -401,7 +439,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       setAtEdge(Math.abs(p.x) > edge || Math.abs(p.z) > edge)
     }, 1000)
     return () => clearInterval(id)
-  }, [enteredAt, valley, world, leaveScene, active, visit, scale, clock, ready])
+  }, [enteredAt, valley, world, leaveScene, active, visit, scale, clock, ready, has])
 
   // what you see: the map fills in as you go (every 0.5 s, not in the frame loop), clues are found on the spot
   const observe = useJourney((s) => s.observe)
@@ -494,10 +532,11 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         const spot = campSpot(world.terrain, valley.field, [v.conifers, v.broadleaves], v.rocks, p.x, p.z)
         if (!spot.ok) return setToast(spot.refusal ?? 'Not here.')
         // wood isn't enough: a fire needs the fire steel (level 1's ruin)
-        const lighter = !valley.fireSteel || (useJourney.getState().run?.items?.includes('firesteel') ?? false)
+        const lighter = !valley.fireSteel || has('firesteel')
         const fire = spot.fire && lighter
-        const quality = spot.fire && !lighter ? Math.max(0, spot.quality - 0.25) : spot.quality
-        const notes = spot.notes.map((n) => (n === 'a fire' && !lighter ? 'wood, but nothing to light it' : n))
+        const tent = has('tent')
+        const quality = Math.min(1, (spot.fire && !lighter ? Math.max(0, spot.quality - 0.25) : spot.quality) + (tent ? 0.2 : 0))
+        const notes = [...spot.notes.map((n) => (n === 'a fire' && !lighter ? 'wood, but nothing to light it' : n)), ...(tent ? ['his tent'] : [])]
         const verdict = campVerdict(quality)
         setCamp({ x: p.x, z: p.z, quality, fire, verdict: `${verdict} (${notes.join(', ')})` })
         setToast(`${verdict}: ${notes.join(', ')}.`)
@@ -509,7 +548,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, enteredAt, world, valley, setCamp, campRest, restartVisit])
+  }, [active, enteredAt, world, valley, setCamp, campRest, restartVisit, has])
 
   // M = back to the map (letter by key, not code, so AZERTY works). E (climb / look around) lives in Player.
   useEffect(() => {
@@ -632,6 +671,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         frameloop={active ? 'always' : 'never'}
       >
         <Heading target={compass} />
+        <HeadTorch />
         <PerfProbe target={perf} />
         <DebugThree />
         <color attach="background" args={[HAZE_COOL]} />
@@ -722,6 +762,11 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         )}
         <div className="text-xs text-white/70">ZQSD/WASD/arrows · Shift run · Space jump · drag to look</div>
         <div className="text-xs text-white/90">Walk into a steep slope or a rock to climb · E climb a tree · C make camp · M map</div>
+        {(['rope', 'torch', 'tent', 'binoculars'] as const).some((g) => kept.includes(g)) && (
+          <div className="text-xs text-amber-200/90">
+            His gear: {[kept.includes('rope') && 'rope', kept.includes('torch') && 'torch (T)', kept.includes('tent') && 'tent', kept.includes('binoculars') && 'binoculars (hold B)'].filter(Boolean).join(' · ')}
+          </div>
+        )}
         <button
           className="pointer-events-auto mt-1 rounded bg-white/15 px-2 py-0.5 text-xs hover:bg-white/25"
           onClick={() => useSettings.getState().setMuted(!muted)}
@@ -751,3 +796,23 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     </KeyboardControls>
   )
 }
+
+/** His head torch (T): a spot of light from the camera along the view, only once you carry it and switch it on. */
+function HeadTorch() {
+  const light = useRef<SpotLight>(null)
+  const camera = useThree((st) => st.camera)
+  useFrame(() => {
+    const l = light.current
+    if (!l) return
+    // intensity, not visibility: toggling a light's presence would recompile every material (a hitch)
+    const on = runStore.getState().torch
+    l.intensity = on ? 60 : 0
+    if (!on) return
+    l.position.copy(camera.position)
+    camera.getWorldDirection(torchDir)
+    l.target.position.copy(camera.position).addScaledVector(torchDir, 10)
+    l.target.updateMatrixWorld()
+  })
+  return <spotLight ref={light} color="#fff1d6" intensity={0} distance={45} angle={0.42} penumbra={0.5} decay={1.4} />
+}
+const torchDir = new Vector3()

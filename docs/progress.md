@@ -154,19 +154,19 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 - [x] Animals, first pass: deer herds and birds (#56)
 - [x] Wolves designed, not built (docs/wolves.md, #57); story map with a flowchart per level (#59)
 - [x] Camera swings back behind the explorer while moving (#58)
+- [x] **v0 of the whole volume**: level 6 ends at his handmade cabin with the meeting, the compass choice and the
+  night by the fire; level 4's radio choice (helicopter or quiet in 6); first fake traces (levels 3 and 4); objects
+  carried over (rope, torch T, tent, binoculars B, fire steel); every level's traces written as his; level 2 cairns on
+  the line; level 1 initials and far howl
 
 ## Current task
-None. Open: #60 (fine ground relief), #62 (this doc update and the performance plan).
+Story v0 PR open (the whole volume can be finished).
 
 ## Next action
-Story, in the order of `docs/story-map.md` ("Suggested order"):
-1. Level 6 ending: his handmade cabin as the goal, the meeting, the compass gesture, the night by the fire.
-2. Level 3: the first misleading trace and its tell; the rope from level 2 on the cliff band.
-3. Level 4: the radio and its choice (helicopter in 6).
-4. Objects carried over between levels (compass, rope, torch, tent, binoculars).
-5. Level 2: a landmark after each obstacle; his traces written as his.
-6. Wolves (`docs/wolves.md`), after 3, 4 and 6 have their story beats. Open question: can wolves end a level?
-7. Level 1: initials on a post, the photo in the journal, the far howl on the end screen.
+1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,
+   are the new props placed well (his cabin by the water, the fake prints on uneven ground, the cairns on the line).
+2. Then the "Suggested order (after v0)" in `docs/story-map.md`: level 6 as a 3D scene, level 3's gully and rappel,
+   wolves (open question: can wolves end a level?), level 2's crafted obstacles, level 1's photo.
 
 Also open: water vanishing at some camera angles (#53); performance plan for later (`docs/perf-plan.md`, #61).
 

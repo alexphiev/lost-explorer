@@ -34,7 +34,13 @@ interface Run {
   night: number
   /** performance.now() when the current 3D scene started (0 = none) */
   sceneEnteredAt: number
+  /** his rope is in your pack (carried from level 2): falls hurt half as much */
+  rope: boolean
+  /** his head torch is on (T, carried from level 3) */
+  torch: boolean
+  /** looking through his binoculars (B held, carried from level 5) */
+  zoom: boolean
 }
 
-export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, reserveLoss: 0, view: { x: 0, z: -1 }, night: 0, sceneEnteredAt: 0, audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false, litter: false } }))
+export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, reserveLoss: 0, view: { x: 0, z: -1 }, night: 0, sceneEnteredAt: 0, rope: false, torch: false, zoom: false, audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false, litter: false } }))
 export const runStore = useRun

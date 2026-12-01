@@ -22,6 +22,7 @@ export const MARKER_NAME: Record<MarkerKind, string> = {
   boat: 'Boat',
   cave: 'Cave',
   hut: 'Fishing hut',
+  home: 'His cabin',
   ruin: 'Ruin',
 }
 
@@ -215,6 +216,7 @@ export function drawMarker(ctx: CanvasRenderingContext2D, kind: MarkerKind, x: n
       break
     }
     case 'house':
+    case 'home':
     case 'cabin':
       ctx.fillStyle = kind === 'house' ? '#8a8378' : '#6b4220'
       ctx.fillRect(-6, -1, 12, 7)
