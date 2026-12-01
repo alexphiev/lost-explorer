@@ -709,7 +709,8 @@ export default function Player({
       // the first seconds after appearing never hurt (settling onto the ground)
       // grace: the first seconds AND the first frames (a slow machine can spend seconds on its first frames)
       const settling = performance.now() - bornAt.current < SPAWN_GRACE_MS || framesSince.current < 180
-      const d = settling || noHurt ? 0 : Math.min(cur, Math.round(damage))
+      // his rope (level 2 on): you lower yourself on it, falls hurt half as much
+      const d = settling || noHurt ? 0 : Math.min(cur, Math.round(damage * (run.rope ? 0.5 : 1)))
       g.fallDur = kind === 0 ? 1.5 + d * 0.03 : kind === 2 ? 2.8 + d * 0.03 : 1.4 + Math.min(1.6, d * 0.025)
       run.injury += d
       g.fallMsg = d > 0 ? `${msg}  ·  −${d} health` : msg
@@ -1432,7 +1433,8 @@ export default function Player({
       c.position.y = camFloor
       c.lookAt(tx, ty, tz)
     }
-    const fov = BASE_FOV + 7 * runBlend0 * g.amp
+    // his binoculars (B held): a narrow view
+    const fov = runStore.getState().zoom ? 12 : BASE_FOV + 7 * runBlend0 * g.amp
     if (Math.abs(c.fov - fov) > 0.01) {
       c.fov = damp(c.fov, fov, 3, dt)
       c.updateProjectionMatrix()

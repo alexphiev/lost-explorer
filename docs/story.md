@@ -1,7 +1,8 @@
 # Story — volume 1: the search
 
 Working title stays *Bearing*. This doc is the narrative and level-design reference; gameplay rules live in
-`docs/redesign-3d-only.md`. Status: **draft, nothing built yet**.
+`docs/redesign-3d-only.md`. Status: **v0 built end to end** (every level has its story beat, the volume can be
+finished); what is built and how is in `docs/story-map.md`, each level's notes.
 
 ## 1. Premise
 
@@ -342,8 +343,19 @@ No morality meter, no lecture: one radio, one gesture.
 ## 13. What to build first
 
 Done: 1. level 1 house, note and compass (#54) · 2. ruin and fire steel (#54) · 3. completion screen (#54) ·
-4. level 2 on the bearing (#55; landmarks and freshness props not yet) · 5. deer and birds (#56) · 6. wolves
-designed (`docs/wolves.md`, #57), not built.
+4. level 2 on the bearing (#55) · 5. deer and birds (#56) · 6. wolves designed (`docs/wolves.md`, #57), not built ·
+7. **v0 of the whole volume** (one PR): his cabin and the ending (level 6), the first fake traces (levels 3–4), the
+radio (level 4), objects carried over (`game/core/story.ts`), traces written as his and two cairns on the line
+(level 2), the initials and the howl (level 1).
 
-**Next: see the "Suggested order" in `docs/story-map.md`** (level 6 ending first), also listed in
-`docs/progress.md` → Next action.
+**v0 rules worth knowing** (decided while building, change freely):
+- Objects carry over through the local save (`Progress.story.kept`): the level's main object when you win it, plus
+  what you found (fire steel). Replaying an earlier level keeps what later levels gave.
+- In campaign levels a fire needs the fire steel: missing it in level 1 means no fire until the end, and no night by
+  his fire. Free valleys (`?seed=`) don't need it.
+- Effects: rope = falls hurt half as much; torch = T, a spot light from the camera; tent = camps +0.2 quality and
+  half the cold without a fire; binoculars = hold B (field of view 12°).
+- The radio and the compass are questions on the end screen (asked again on a replay, the last answer is saved).
+- The ending is told on the end screen, not played as a 3D scene.
+
+**Next: see the "Suggested order (after v0)" in `docs/story-map.md`**, also in `docs/progress.md` → Next action.

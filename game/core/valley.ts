@@ -34,8 +34,10 @@ export interface Valley {
   bezel?: number
   /** level 1: the ruin where he slept, a little off the GR (his stove, and the fire steel: a side quest) */
   ruin?: Point
-  /** a fire needs the fire steel in this level (it can be found here) */
+  /** a fire needs the fire steel (campaign levels: found in level 1, carried over) */
   fireSteel: boolean
+  /** journal line on arrival, instead of the goal's own */
+  found?: string
   /** what grows where (scenery) */
   ecology: Ecology
   /** named features drawn on the map once seen: summits and lakes */
@@ -56,6 +58,12 @@ export interface Clue extends Point {
   broken?: boolean
   /** degrees: which way the prop faces, when not `bearing` (the closure barrier stands across the trail) */
   facing?: number
+  /** journal line instead of the kind's own (the level tells it as his trace), `{dir}` = bearing */
+  text?: string
+  /** name in the journal and on the end screen, instead of the kind's own */
+  name?: string
+  /** a trail post that is also one of his traces (the initials carved in level 1) */
+  his?: boolean
 }
 
 export interface Landmark {
@@ -257,12 +265,28 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
     }
   }
   const ruin = trail && spec.goal === 'house' ? placeRuin(site, seed, trail) : undefined
-  // camps need the fire steel only where the level offers one (until items carry over from level to level)
-  const fireSteel = !!spec.sides?.some((x) => x.id === 'firesteel')
+  // campaign levels: a fire needs the fire steel (level 1's ruin, carried over); free valleys don't
+  const fireSteel = spec !== DEFAULT_SPEC
+  // the level tells its clues as his traces
+  for (const c of clues) if (spec.texts?.[c.kind] && !c.text) c.text = spec.texts[c.kind]
+  // level 1: low on one early post (the second after where you join the GR), the initials you carved together years ago
+  if (trail && spec.goal === 'house') {
+    const posts = clues.filter((c) => c.kind === 'waymark')
+    let first = 0
+    posts.forEach((c, i) => {
+      if (Math.hypot(c.x, c.z) < Math.hypot(posts[first].x, posts[first].z)) first = i
+    })
+    const post = posts[first + 1]?.broken ? undefined : posts[first + 1]
+    if (post) {
+      post.his = true
+      post.name = 'Initials on a post'
+      post.text = 'A trail post with the red and white mark. Carved low on the wood, half grown over: two sets of initials, his and yours, and a year. You carved them together, that summer. The arrow points {dir}.'
+    }
+  }
   // the bezel only if the goal really was chosen on a bearing (else no bearing at all)
   const bezel = onBearing ? Math.round(bearingOf(goal.x, goal.z)) % 360 : undefined
   const intro = spec.intro?.replaceAll('{bezel}', String(bezel ?? ''))
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, found: spec.found, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**
@@ -561,6 +585,11 @@ function placeGoal(s: SiteInfo, spec: LevelSpec): Goal | null {
       else if (kind === 'cave') {
         const w = wallBehind(field, x, z)
         if (w.rise > 0.8) consider(x, z, w.rise, (w.bearing * Math.PI) / 180)
+      } else if (kind === 'home') {
+        // his cabin: flat ground by running water, sheltered (a little lower than around)
+        let water = 0
+        for (let k = 0; k < 8; k++) if (field.water(x + Math.sin(k * 0.785) * 60, z - Math.cos(k * 0.785) * 60) > -Infinity) water = 1
+        if (water && field.water(x, z) === -Infinity) consider(x, z, field.moisture(x, z) - slopeAt(map, x, z) * 3)
       } else {
         // cabin: in the woods, the more thorns around the better hidden
         let thorns = 0
@@ -661,7 +690,8 @@ function placeClues(s: SiteInfo, seed: string, spec: LevelSpec, goal: Goal, pare
     // cairns on the highest walkable ground nearby, other clues a little off the route
     for (let t = 0; t < 40; t++) {
       const a = rng() * Math.PI * 2
-      const r = kind === 'cairn' ? rng() * 250 : 25 + rng() * 75
+      // on a bearing line a cairn stays on it (it confirms the line), elsewhere it goes up to a ridge
+      const r = kind === 'cairn' ? rng() * (onLine ? 30 : 250) : 25 + rng() * 75
       const x = p.x + Math.cos(a) * r
       const z = p.z + Math.sin(a) * r
       if (!standable(s, x, z, 0.5)) continue

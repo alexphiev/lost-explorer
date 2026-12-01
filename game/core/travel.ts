@@ -239,8 +239,8 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
       lines.push('A trail post with the red and white mark, its arrow lying in the grass at its foot. Not snapped: cut clean, with a knife. Someone wanted the trail to end here.')
       return
     }
-    marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: def.name, day: s.day, hour, clue: c.kind, bearing: c.bearing }]
-    lines.push(def.text.replace('{dir}', compassName(c.bearing)))
+    marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: c.name ?? def.name, day: s.day, hour, clue: c.kind, bearing: c.bearing }]
+    lines.push((c.text ?? def.text).replace('{dir}', compassName(c.bearing)))
   })
   // the abandoned house hides in a hollow off the trail: it shows on the map only once you are close
   const goalSeen = s.goalSeen || Math.hypot(v.goal.x - x, v.goal.z - z) < (v.goal.kind === 'house' ? 100 : GOAL_NEAR)
@@ -276,7 +276,7 @@ function inSight(v: Valley, ax: number, az: number, eye: number, bx: number, bz:
 
 const goalReach = (v: Valley) => GOALS[v.goal.kind].reach
 
-const goalFound = (v: Valley) => GOALS[v.goal.kind].found
+const goalFound = (v: Valley) => v.found ?? GOALS[v.goal.kind].found
 
 export function newRun(v: Valley): RunState {
   const fog = createFog(v.map)
@@ -304,7 +304,7 @@ export function newRun(v: Valley): RunState {
     rolls: 0,
     marks: [],
     found: [],
-    log: [{ kind: 'start', message: `${formatHour(t.start)}. You wake up lost. ${v.intro ?? GOALS[v.goal.kind].intro}${t.limitMin ? ` You have about ${t.limitMin} minutes.` : ''}` }],
+    log: [{ kind: 'start', message: `${formatHour(t.start)}. ${v.intro ?? `You wake up lost. ${GOALS[v.goal.kind].intro}`}${t.limitMin ? ` You have about ${t.limitMin} minutes.` : ''}` }],
   }
 }
 

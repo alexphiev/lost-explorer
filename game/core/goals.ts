@@ -1,5 +1,5 @@
 /** What ends a level (a sign of civilisation) and the clues that lead to it. */
-export type GoalKind = 'village' | 'house' | 'cabin' | 'boat' | 'cave' | 'hut'
+export type GoalKind = 'village' | 'house' | 'cabin' | 'boat' | 'cave' | 'hut' | 'home'
 
 export type ClueKind =
   | 'track' | 'signpost' | 'fence' | 'line' | 'footprints' | 'tin' | 'cairn' | 'piton' | 'blaze' | 'saw' | 'oar' | 'buoy' | 'firepit'
@@ -9,6 +9,10 @@ export type ClueKind =
   | 'waymark'
   // where the GR is closed (level 1): a rockfall, a board, a missing-person notice
   | 'notice'
+  // his misleading traces (levels 3–4): each tells on itself once you look (docs/story.md §11)
+  | 'backtrack' | 'falseblaze'
+  // level 6: the spot where the old photo of the two brothers was taken
+  | 'photo'
 
 export interface GoalDef {
   name: string
@@ -28,8 +32,6 @@ export interface GoalDef {
   note?: string[]
   /** the explorer's answer, one line under the note */
   reply?: string
-  /** what you take with you (main object of the level) */
-  reward?: string
 }
 
 export const GOALS: Record<GoalKind, GoalDef> = {
@@ -52,7 +54,6 @@ export const GOALS: Record<GoalKind, GoalDef> = {
     reach: 4,
     note: ["If you're the one reading this:", "don't look for me.", "I'm not lost. I left.", 'Go home. I mean it.'],
     reply: 'No. Not this time.',
-    reward: 'His compass. Its bezel is set to a bearing, as if he meant to follow it.',
   },
   cabin: {
     name: "Forester's cabin",
@@ -80,6 +81,15 @@ export const GOALS: Record<GoalKind, GoalDef> = {
     smoke: false,
     light: 'the glow of a fire under the cliffs',
     reach: 30,
+  },
+  home: {
+    name: 'His cabin',
+    intro: 'He is close now. Look for smoke.',
+    found: 'A cabin of logs and branches, a vegetable patch, a water barrel, tools hung in a neat row. Smoke from the chimney. He is sitting on the step, an axe across his knees. He saw you coming a long way off.',
+    visibleFar: false,
+    smoke: true,
+    light: 'a fire by a cabin',
+    reach: 8,
   },
   hut: {
     name: 'Fishing hut',
@@ -120,6 +130,21 @@ export const CLUES: Record<ClueKind, ClueDef> = {
   notice: {
     name: 'Trail closed',
     text: 'A barrier across the GR: CLOSED, ROCKFALL. Pinned to the board, a faded missing-person notice. The face in the photo is your brother’s. “Last seen near the old farm house,” to the {dir}.',
+    far: false,
+  },
+  backtrack: {
+    name: 'Prints that stop',
+    text: 'His prints stop dead on a slab, as if he flew off. Look closer: the last ones are deep at the heel and short-spaced. He walked back in his own steps. He knows someone follows. His real way goes {dir}.',
+    far: false,
+  },
+  falseblaze: {
+    name: 'A blaze too fresh',
+    text: 'A fresh blaze, pale wood, sap still wet. Too fresh: the foresters’ blazes are all grey. He cut this one today, to send you the wrong way. The grey blazes go on {dir}.',
+    far: false,
+  },
+  photo: {
+    name: 'The photo’s spot',
+    text: 'You know this place. That split rock, that bent pine, older now: the photo was taken here, two boys at the start of a long walk. Somewhere {dir}, an axe rings.',
     far: false,
   },
   lantern: { name: 'Lantern', text: 'A storm lantern hangs from a branch, still burning. Someone left it to mark the way {dir}.', far: true, night: true },

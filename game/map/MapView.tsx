@@ -7,7 +7,8 @@ import { MAP_SIZE } from '@/game/core/valley'
 import { FOG_UNSEEN, fogAt } from '@/game/core/viewshed'
 import { CLUES, GOALS } from '@/game/core/goals'
 import { randomSeed } from '@/game/core/rng'
-import { formatDuration } from '@/game/state/save'
+import { formatDuration, loadStory, saveStory } from '@/game/state/save'
+import { ENDING, RADIO } from '@/game/core/story'
 import { renderEcology, renderMap } from './renderMap'
 import { drawMarker, MARKER_NAME, type MarkerKind } from './markers'
 
@@ -32,6 +33,60 @@ function MarkerIcon({ kind }: { kind: MarkerKind }) {
     drawMarker(ctx, kind, 11, kind === 'smoke' ? 14 : 11)
   }, [kind])
   return <canvas ref={ref} style={{ width: 22, height: 22 }} />
+}
+
+/**
+ * The end screen's one question (docs/story.md §12): the radio in level 4, his compass in level 6 (with the
+ * helicopter if you told, and the night by the fire if you carry the fire steel). Saved in the story; asked again
+ * on a replay. `onDone` once answered (the next level opens then).
+ */
+function StoryChoice({ kind, onDone }: { kind: 'radio' | 'ending'; onDone: () => void }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const [story] = useState(loadStory)
+  const pick = (v: string) => {
+    setPicked(v)
+    if (kind === 'radio') saveStory({ radio: v as 'told' | 'silent' })
+    else saveStory({ compass: v as 'gave' | 'kept' })
+    onDone()
+  }
+  const options = kind === 'radio' ? [RADIO.told, RADIO.silent] : [ENDING.gave, ENDING.kept]
+  const ids = kind === 'radio' ? ['told', 'silent'] : ['gave', 'kept']
+  const ask = kind === 'radio' ? RADIO.ask : ENDING.ask
+  const fire = story.kept.includes('firesteel') || (useJourney.getState().run?.items?.includes('firesteel') ?? false)
+  return (
+    <div className="mb-4 space-y-2 text-left text-sm">
+      {kind === 'ending' && (
+        <>
+          {ENDING.meeting.map((l, i) => (
+            <p key={i} className={l.startsWith('He:') || l.startsWith('You:') ? 'font-bold' : 'italic'}>
+              {l}
+            </p>
+          ))}
+          <p className="italic">{story.radio === 'told' ? ENDING.helicopter : ENDING.quiet}</p>
+        </>
+      )}
+      <p className="italic">{ask}</p>
+      {picked === null ? (
+        <div className="flex flex-col gap-2">
+          {options.map((o, i) => (
+            <button key={ids[i]} className="btn-game" onClick={() => pick(ids[i])}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <>
+          <p className="font-bold">{options[ids.indexOf(picked)].line}</p>
+          {kind === 'ending' && (
+            <>
+              <p className="italic">{fire ? ENDING.fire : ENDING.noFire}</p>
+              <p className="pt-2 text-center text-lg font-bold">{ENDING.end}</p>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  )
 }
 
 function Clock() {
@@ -66,6 +121,10 @@ export default function MapView() {
   const [size, setSize] = useState(600)
   // debug: ?debug=1 then G shows the ecotope map
   const [eco, setEco] = useState(false)
+  // the end screen's question answered (radio, compass): only then the next level / the end
+  const [answered, setAnswered] = useState(false)
+  const runId = useJourney((s) => s.runId)
+  useEffect(() => setAnswered(false), [runId])
 
   useEffect(() => {
     const onResize = () => {
@@ -298,14 +357,14 @@ export default function MapView() {
           const groups = new Map<string, { name: string; found: number; of: number }>()
           const either = { name: 'Where he left the trail', found: 0, of: 1 }
           valley.clues.forEach((c, i) => {
-            if (c.kind === 'waymark' && !c.broken) return
+            if (c.kind === 'waymark' && !c.broken && !c.his) return
             const seen = run.found?.includes(i) ?? false
             if (c.broken || c.kind === 'notice') {
               if (seen) either.found = 1
               groups.set(either.name, either)
               return
             }
-            const name = CLUES[c.kind].name
+            const name = c.name ?? CLUES[c.kind].name
             const g = groups.get(name) ?? { name, found: 0, of: 0 }
             g.of++
             if (seen) g.found++
@@ -443,10 +502,12 @@ export default function MapView() {
       {!playing && (
         <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/55 p-4">
           <div className="paper w-full max-w-md rounded-xl p-6 text-center shadow-2xl ring-2 ring-[#3b2a1a]/60">
-            <div className="mb-1 text-5xl">{run.status === 'won' ? '🏡' : '🌲'}</div>
-            <h2 className="mb-1 text-3xl font-bold">{run.status === 'won' ? (lv ? 'Level complete!' : 'You made it!') : 'Lost for good'}</h2>
+            <div className="mb-1 text-5xl">{run.status === 'won' ? (lv?.spec.choice === 'ending' ? '🔥' : '🏡') : '🌲'}</div>
+            <h2 className="mb-1 text-3xl font-bold">
+              {run.status === 'won' ? (lv?.spec.choice === 'ending' ? 'You found him' : lv ? 'Level complete!' : 'You made it!') : 'Lost for good'}
+            </h2>
             <p className="mb-4 italic opacity-80">
-              {run.status === 'won' ? goal.found : 'Nobody is looking for you here any more.'}
+              {run.status === 'won' ? (valley.found ?? goal.found) : 'Nobody is looking for you here any more.'}
             </p>
             {run.status === 'won' && goal.note && (
               // his note: handwriting on a scrap of paper, then your answer
@@ -460,9 +521,15 @@ export default function MapView() {
                   ))}
                 </div>
                 {goal.reply && <p className="font-serif text-lg font-bold">{goal.reply}</p>}
-                {goal.reward && <p className="mt-2 text-sm">You take: <b>{goal.reward}</b></p>}
               </div>
             )}
+            {run.status === 'won' && lv?.spec.reward && (
+              <p className="mb-3 text-sm">
+                You take: <b>{lv.spec.reward.text}</b>
+              </p>
+            )}
+            {run.status === 'won' && lv?.spec.choice && <StoryChoice key={runId} kind={lv.spec.choice} onDone={() => setAnswered(true)} />}
+            {run.status === 'won' && lv?.spec.after && <p className="mb-4 text-sm italic opacity-80">{lv.spec.after}</p>}
             {done && run.status === 'won' && (
               // what you found by name; what you missed only as a count (something was there, not where)
               <div className="mb-4 rounded bg-[#3b2a1a]/10 p-3 text-left text-sm">
@@ -514,7 +581,7 @@ export default function MapView() {
               </p>
             )}
             <div className="flex flex-wrap justify-center gap-2">
-              {run.status === 'won' && next && (
+              {run.status === 'won' && next && (!lv?.spec.choice || answered) && (
                 <a className="btn-game green" href={`/play?level=${next.id}`}>
                   Next: {next.name} →
                 </a>

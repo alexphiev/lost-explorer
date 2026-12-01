@@ -105,6 +105,62 @@ export function ClueProp({ kind, at, broken }: { kind: ClueKind; at: Anchor; bro
           </mesh>
           <CylinderCollider args={[2, 0.32]} position={[0, 2, 0]} />
         </>
+      ) : kind === 'falseblaze' ? (
+        // his fake: a blaze far too fresh (pale wood, chips still at the foot)
+        <>
+          <mesh position={[0, 2, 0]} castShadow>
+            <cylinderGeometry args={[0.28, 0.35, 4, 7]} />
+            <meshLambertMaterial color="#5a4632" flatShading />
+          </mesh>
+          <mesh position={[0.31, 1.45, 0]} rotation={[0, Math.PI / 2, 0]}>
+            <planeGeometry args={[0.36, 0.6]} />
+            <meshLambertMaterial color="#fbf0cf" />
+          </mesh>
+          {[0, 1, 2, 3].map((i) => (
+            <mesh key={i} position={[0.5 + (i % 2) * 0.2, 0.03, -0.2 + i * 0.15]} rotation={[0, i, 0]}>
+              <boxGeometry args={[0.12, 0.03, 0.07]} />
+              <meshLambertMaterial color="#f1e2b8" />
+            </mesh>
+          ))}
+          <CylinderCollider args={[2, 0.32]} position={[0, 2, 0]} />
+        </>
+      ) : kind === 'backtrack' ? (
+        // his prints walk off sideways (local −z) and stop dead on a slab
+        <>
+          {Array.from({ length: 9 }, (_, i) => (
+            <mesh key={i} position={[(i % 2 ? 0.14 : -0.14), 0.02, -0.4 - i * 0.55]} rotation={[0, 0, 0]}>
+              <boxGeometry args={[0.13, 0.03, 0.3]} />
+              <meshLambertMaterial color="#3b2f25" />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.12, -6.2]} rotation={[0, 0.3, 0]} castShadow receiveShadow>
+            <boxGeometry args={[2.4, 0.3, 1.8]} />
+            <meshLambertMaterial color="#8d877c" flatShading />
+          </mesh>
+          <CuboidCollider args={[1.2, 0.15, 0.9]} position={[0, 0.12, -6.2]} rotation={[0, 0.3, 0]} />
+        </>
+      ) : kind === 'photo' ? (
+        // the spot of the old photo: a split rock and a bent pine
+        <>
+          {[-1, 1].map((sd) => (
+            <mesh key={sd} position={[0, 1.1, sd * 1.05]} rotation={[0, 0, sd * 0.08]} castShadow receiveShadow>
+              <dodecahedronGeometry args={[1.3, 0]} />
+              <meshLambertMaterial color="#857f74" flatShading />
+            </mesh>
+          ))}
+          <CuboidCollider args={[1.2, 1.1, 2.2]} position={[0, 1.1, 0]} />
+          <group position={[-2.5, 0, 2.5]} rotation={[0.25, 0, 0.35]}>
+            <mesh position={[0, 2.5, 0]} castShadow>
+              <cylinderGeometry args={[0.18, 0.3, 5, 6]} />
+              <meshLambertMaterial color="#5a4330" flatShading />
+            </mesh>
+            <mesh position={[0, 5.6, 0]} castShadow>
+              <coneGeometry args={[1.4, 3, 7]} />
+              <meshLambertMaterial color="#35502e" flatShading />
+            </mesh>
+          </group>
+          <CylinderCollider args={[2.5, 0.3]} position={[-2.5, 2.5, 2.5]} />
+        </>
       ) : (
         // the others are small finds: a stake with a faded red rag marks them
         <>
@@ -132,6 +188,8 @@ export function GoalProp({ kind, at }: { kind: Exclude<GoalKind, 'village'>; at:
     <RigidBody type="fixed" colliders={false} position={[at.x, at.y, at.z]} rotation={[0, at.rotation, 0]}>
       {kind === 'house' ? (
         <AbandonedHouse />
+      ) : kind === 'home' ? (
+        <HisCabin />
       ) : kind === 'boat' ? (
         // hull along local z, beached on the bank
         <group position={[0, 0.25, 0]} rotation={[0, 0, 0.08]}>
@@ -227,6 +285,172 @@ export function GoalProp({ kind, at }: { kind: Exclude<GoalKind, 'village'>; at:
         </>
       )}
     </RigidBody>
+  )
+}
+
+/**
+ * Level 6: the cabin he built with his own hands (logs, a sod roof, a stone chimney that smokes), his garden, a
+ * water barrel, tools in a row, a fire ring, and him, sitting on the step. Door toward local +z.
+ */
+function HisCabin() {
+  return (
+    <>
+      {/* log walls: stacked round logs */}
+      {Array.from({ length: 7 }, (_, i) => (
+        <group key={i} position={[0, 0.17 + i * 0.32, 0]}>
+          {[-1.7, 1.7].map((z) => (
+            <mesh key={z} position={[0, 0, z]} rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
+              <cylinderGeometry args={[0.17, 0.17, 4.8, 6]} />
+              <meshLambertMaterial color={i % 2 ? '#7a5634' : '#6c4b2d'} flatShading />
+            </mesh>
+          ))}
+          {[-2.2, 2.2].map((x) => (
+            <mesh key={x} position={[x, 0.16, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[0.17, 0.17, 3.9, 6]} />
+              <meshLambertMaterial color={i % 2 ? '#6c4b2d' : '#7a5634'} flatShading />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      <mesh position={[0, 1.1, 0]}>
+        <boxGeometry args={[4.2, 2.2, 3.2]} />
+        <meshLambertMaterial color="#3a2a1c" />
+      </mesh>
+      {/* sod roof, two slopes */}
+      {[-1, 1].map((sd) => (
+        <mesh key={sd} position={[sd * 1.25, 2.85, 0]} rotation={[0, 0, -sd * 0.5]} castShadow receiveShadow>
+          <boxGeometry args={[2.9, 0.3, 4.2]} />
+          <meshLambertMaterial color="#56662f" flatShading />
+        </mesh>
+      ))}
+      {/* stone chimney and its smoke */}
+      <mesh position={[1.6, 3, -1.3]} castShadow>
+        <boxGeometry args={[0.7, 2.4, 0.7]} />
+        <meshLambertMaterial color={STONE} flatShading />
+      </mesh>
+      <Smoke position={[1.6, 4.3, -1.3]} />
+      {/* door, a bench-step, and him sitting on it */}
+      <mesh position={[0, 0.95, 1.86]}>
+        <planeGeometry args={[0.9, 1.8]} />
+        <meshLambertMaterial color="#2a1c10" />
+      </mesh>
+      <mesh position={[0, 0.2, 2.25]} castShadow receiveShadow>
+        <boxGeometry args={[1.6, 0.4, 0.6]} />
+        <meshLambertMaterial color="#8a6a46" />
+      </mesh>
+      <Brother position={[0.3, 0.4, 2.3]} />
+      {/* tools hung in a neat row on the wall */}
+      {[0, 1, 2, 3].map((i) => (
+        <mesh key={i} position={[-1.9 + i * 0.32, 1.3, 1.92]} rotation={[0, 0, 0.05 * (i - 1.5)]}>
+          <boxGeometry args={[0.06, 1.1, 0.05]} />
+          <meshLambertMaterial color={i === 2 ? '#9a9a9a' : '#5a4330'} />
+        </mesh>
+      ))}
+      {/* water barrel, woodpile */}
+      <mesh position={[2.75, 0.5, 1.3]} castShadow>
+        <cylinderGeometry args={[0.45, 0.45, 1, 8]} />
+        <meshLambertMaterial color="#5a4330" flatShading />
+      </mesh>
+      {[0, 1, 2].map((i) => (
+        <mesh key={i} position={[-2.85, 0.2 + i * 0.33, -0.4]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.16, 0.16, 2.2, 6]} />
+          <meshLambertMaterial color="#8a6a46" flatShading />
+        </mesh>
+      ))}
+      {/* his garden: rows of greens behind a low fence */}
+      {[0, 1, 2, 3].map((i) => (
+        <mesh key={i} position={[4.6 + i * 0.75, 0.15, 3]} receiveShadow>
+          <boxGeometry args={[0.45, 0.3, 3.2]} />
+          <meshLambertMaterial color={i % 2 ? '#4f7a2e' : '#5d8a35'} flatShading />
+        </mesh>
+      ))}
+      {/* his fire ring in front, lit at night */}
+      <group position={[-1.5, 0, 5]}>
+        <Stones ring />
+        <NightGlow position={[0, 0.3, 0]} color="#ff7a2a" size={0.3} light={12} />
+      </group>
+      <CuboidCollider args={[2.4, 1.6, 1.9]} position={[0, 1.6, 0]} />
+      <CuboidCollider args={[0.8, 0.2, 0.3]} position={[0, 0.2, 2.25]} />
+    </>
+  )
+}
+
+/** Him: a thin man in a dark green jacket, sitting, an axe across his knees. Low-poly like the explorer. */
+function Brother({ position }: { position: [number, number, number] }) {
+  return (
+    <group position={position}>
+      {/* thighs forward, shins down */}
+      {[-0.13, 0.13].map((x) => (
+        <group key={x}>
+          <mesh position={[x, 0.08, 0.25]} castShadow>
+            <boxGeometry args={[0.16, 0.16, 0.5]} />
+            <meshLambertMaterial color="#4a4a3a" />
+          </mesh>
+          <mesh position={[x, -0.18, 0.5]} castShadow>
+            <boxGeometry args={[0.15, 0.45, 0.15]} />
+            <meshLambertMaterial color="#4a4a3a" />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 0.42, 0]} castShadow>
+        <boxGeometry args={[0.42, 0.6, 0.24]} />
+        <meshLambertMaterial color="#3d5a3a" />
+      </mesh>
+      <mesh position={[0, 0.86, 0.02]} castShadow>
+        <sphereGeometry args={[0.13, 8, 6]} />
+        <meshLambertMaterial color="#d9ad86" />
+      </mesh>
+      {/* beard and a wool hat */}
+      <mesh position={[0, 0.79, 0.09]}>
+        <boxGeometry args={[0.18, 0.1, 0.08]} />
+        <meshLambertMaterial color="#5a4330" />
+      </mesh>
+      <mesh position={[0, 0.96, 0.01]}>
+        <sphereGeometry args={[0.135, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <meshLambertMaterial color="#7a3a2a" />
+      </mesh>
+      {/* arms resting on the knees, the axe across them */}
+      {[-0.25, 0.25].map((x) => (
+        <mesh key={x} position={[x, 0.32, 0.22]} rotation={[1.1, 0, 0]} castShadow>
+          <boxGeometry args={[0.11, 0.45, 0.11]} />
+          <meshLambertMaterial color="#3d5a3a" />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.2, 0.42]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.025, 0.025, 0.8, 5]} />
+        <meshLambertMaterial color="#8a6a46" />
+      </mesh>
+      <mesh position={[0.42, 0.2, 0.42]}>
+        <boxGeometry args={[0.08, 0.2, 0.05]} />
+        <meshLambertMaterial color="#8a8a8a" />
+      </mesh>
+    </group>
+  )
+}
+
+/** A thin column of woodsmoke: a few soft puffs rising and fading, looping (visible from afar by day). */
+function Smoke({ position }: { position: [number, number, number] }) {
+  const group = useRef<THREE.Group>(null)
+  const mat = useMemo(() => new THREE.MeshLambertMaterial({ color: '#d8d4cc', transparent: true, opacity: 0.35, depthWrite: false }), [])
+  useEffect(() => () => mat.dispose(), [mat])
+  useFrame(({ clock }) => {
+    const g = group.current
+    if (!g) return
+    const t = clock.elapsedTime
+    g.children.forEach((c, i) => {
+      const k = (t * 0.06 + i / g.children.length) % 1
+      c.position.set(Math.sin(i * 2.1 + t * 0.3) * 0.4 + k * 4, k * 26, Math.cos(i * 1.7) * 0.4)
+      c.scale.setScalar(0.5 + k * 3.5)
+    })
+  })
+  return (
+    <group ref={group} position={position}>
+      {Array.from({ length: 10 }, (_, i) => (
+        <mesh key={i} material={mat}>
+          <icosahedronGeometry args={[1, 0]} />
+        </mesh>
+      ))}
+    </group>
   )
 }
 

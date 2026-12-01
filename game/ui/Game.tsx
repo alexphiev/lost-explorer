@@ -66,7 +66,9 @@ export default function Game() {
       clearRun(s.valley.seed)
       if (run.status === 'won') {
         const time = { seconds: useClock.getState().seconds, hours: (run.day - 1) * 24 + run.hour - 8 }
-        const previous = s.level !== null ? recordWin(s.level, time).previous : null
+        const reward = s.level !== null ? levelById(s.level)?.spec.reward?.id : undefined
+        const found = [...(run.items ?? []), ...(reward ? [reward] : [])]
+        const previous = s.level !== null ? recordWin(s.level, time, found).previous : null
         useJourney.setState({ result: { time, previous } })
       }
     })
