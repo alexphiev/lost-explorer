@@ -1,7 +1,7 @@
 import { makeRng } from './rng'
 import { createWaterSample } from './rivers'
 import { heightAt, slopeAt } from './terrain'
-import { isScrub, MAX_DOWNHILL, MAX_UPHILL, type Valley } from './valley'
+import { isScrub, MAX_DOWNHILL, MAX_UPHILL, type Clue, type Valley } from './valley'
 import { createFog, revealAround, revealViewshed } from './viewshed'
 import { CLUES, GOALS, type ClueKind } from './goals'
 
@@ -234,13 +234,9 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
     if (!close && !farSeen) return
     if (!seen(c.x, c.z, d, def.night ? 3 : 1)) return // near enough, but you haven't looked its way
     found = [...found, i]
-    if (c.broken) {
-      marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: 'Broken trail post', day: s.day, hour, clue: c.kind }]
-      lines.push('A trail post with the red and white mark, its arrow lying in the grass at its foot. Not snapped: cut clean, with a knife. Someone wanted the trail to end here.')
-      return
-    }
-    marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: c.name ?? def.name, day: s.day, hour, clue: c.kind, bearing: c.bearing }]
-    lines.push((c.text ?? def.text).replace('{dir}', compassName(c.bearing)))
+    // on the map: where it is, not where it points (reading the land is the player's job)
+    marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: c.broken ? 'Broken trail post' : c.name ?? def.name, day: s.day, hour, clue: c.kind }]
+    lines.push(clueLine(c))
   })
   // the abandoned house hides in a hollow off the trail: it shows on the map only once you are close
   const goalSeen = s.goalSeen || Math.hypot(v.goal.x - x, v.goal.z - z) < (v.goal.kind === 'house' ? 100 : GOAL_NEAR)
@@ -256,6 +252,12 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
   }
   if (!lines.length && goalSeen === !!s.goalSeen) return { state: s, lines }
   return { state: { ...s, found, marks, goalSeen, lightSeen }, lines }
+}
+
+/** What a clue says (journal, and the card shown when you stand by it). */
+export function clueLine(c: Clue): string {
+  if (c.broken) return 'A trail post with the red and white mark, its arrow lying in the grass at its foot. Not snapped: cut clean, with a knife. Someone wanted the trail to end here.'
+  return (c.text ?? CLUES[c.kind].text).replace('{dir}', compassName(c.bearing))
 }
 
 const LIGHT_RANGE = 900 // metres: a lantern or embers in the dark

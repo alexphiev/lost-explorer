@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useClock, useJourney } from '@/game/state/journey'
+import { runStore } from '@/game/state/run'
 import { HURT, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
 import { completion, levelById, LEVELS } from '@/game/core/levels'
 import { MAP_SIZE } from '@/game/core/valley'
@@ -144,9 +145,9 @@ export default function MapView() {
 
   useEffect(() => {
     const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight })
-    // small screens open zoomed in on where you are (the whole map would be a stamp)
+    // opens zoomed in on where you are (much closer on a phone); zoom out by hand to see it all
     const run = useJourney.getState().run
-    if (run && Math.min(window.innerWidth, window.innerHeight) < 700) view.current = clampView({ zoom: 2.5, cx: run.x, cz: run.z })
+    if (run) view.current = clampView({ zoom: Math.min(window.innerWidth, window.innerHeight) < 700 ? 5 : 2.5, cx: run.x, cz: run.z })
     onResize()
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
@@ -216,8 +217,8 @@ export default function MapView() {
     for (const m of run.marks) {
       if (m.kind === 'village') continue
       const when = `Day ${m.day}, ${formatHour(m.hour % 24)}`
-      if (m.kind === 'clue' && m.bearing !== undefined) pin('clue', m.x, m.z, m.label, `Points ${compassName(m.bearing)} · ${when}`, m.bearing)
-      else pin(m.kind, m.x, m.z, m.label, when)
+      // a clue's direction isn't drawn: remember it, or go back and look
+      pin(m.kind, m.x, m.z, m.label, when)
     }
     // the goal: villages show from afar, small places only once seen up close (or reached)
     const g = valley.goal
@@ -254,7 +255,29 @@ export default function MapView() {
       ctx.restore()
     }
 
-    // player
+    // player, with the way you were looking (the 3D camera): a cone like a phone map's
+    const look = runStore.getState().view
+    const la = Math.atan2(look.x, -look.z)
+    ctx.save()
+    ctx.translate(px, pz)
+    ctx.rotate(la)
+    const cone = ctx.createRadialGradient(0, 0, 4, 0, 0, 46)
+    cone.addColorStop(0, 'rgba(179, 38, 30, 0.45)')
+    cone.addColorStop(1, 'rgba(179, 38, 30, 0)')
+    ctx.fillStyle = cone
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.arc(0, 0, 46, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#b3261e'
+    ctx.beginPath()
+    ctx.moveTo(0, -13)
+    ctx.lineTo(5, -5)
+    ctx.lineTo(-5, -5)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
     ctx.beginPath()
     ctx.arc(px, pz, 9, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(179, 38, 30, 0.2)'

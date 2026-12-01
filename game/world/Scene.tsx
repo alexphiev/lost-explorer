@@ -15,11 +15,13 @@ import { heightAt, sampleWorld } from '@/game/core/terrain'
 import { buildEcoGrid, placeFlora } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
 import { anchorIn, placeScrub, placeBerries, placeDecor, placeGround, placeVillage, safeSpawn } from '@/game/core/placement'
-import { BERRY_ENERGY, DAY_START, formatHour, HURT, hoursUsed, limitHours, minutesLeft, NIGHT_COLD_PER_MIN, NIGHTFALL, RESERVE_HUNGER_PER_MIN, STARVING_PER_MIN } from '@/game/core/travel'
+import { BERRY_ENERGY, clueLine, DAY_START, formatHour, HURT, hoursUsed, limitHours, minutesLeft, NIGHT_COLD_PER_MIN, NIGHTFALL, RESERVE_HUNGER_PER_MIN, STARVING_PER_MIN } from '@/game/core/travel'
 
 /** metres: within this of your camp you are "at camp" (rest, sleep, the fire's warmth) */
 const CAMP_NEAR = 12
 const DEATH_DELAY_MS = 3600
+const cellKey = (cx: number, cz: number) => (cx + 2048) * 4096 + (cz + 2048)
+const READ_NEAR = 2.2 // m: stand this close to a clue you found and its words show
 import { trailMarks, type Point, type Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
@@ -94,48 +96,49 @@ function WarmUp({ onReady }: { onReady: () => void }) {
  * Puts each GR mark between two posts on something by the trail: the nearest trunk or rock within 5 m (the mark
  * faces whoever comes along the trail), else a small painted stone at the trail's edge. Local coordinates.
  */
-function paintGrMarks(terrain: ReturnType<typeof sampleWorld>, veg: { conifers: Instance[]; broadleaves: Instance[]; rocks: Instance[] }, marks: { x: number; z: number; toward: number }[]): GrMarkSpot[] {
-  return marks.map((m) => {
-    const x = m.x - terrain.centerX
-    const z = m.z - terrain.centerZ
-    const t = (m.toward * Math.PI) / 180
-    // heading on the trail (x east, z south); the mark faces back toward the walker coming
-    const hx = Math.sin(t)
-    const hz = -Math.cos(t)
-    let best: { it: Instance; d: number; rock: boolean } | null = null
-    const look = (l: Instance[], rock: boolean) => {
-      for (const it of l) {
-        const dx = it.x - x
-        const dz = it.z - z
-        if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue
-        if (rock ? it.sp === ROCK_STONE : it.sp === CON_DWARF) continue
-        const d = Math.hypot(dx, dz)
-        if (d < 5 && (!best || d < best.d)) best = { it, d, rock }
-      }
+function paintGrMarks(terrain: ReturnType<typeof sampleWorld>, veg: { conifers: Instance[]; broadleaves: Instance[]; rocks: Instance[] }, marks: { x: number; z: number; toward: number; turn?: number }[]): GrMarkSpot[] {
+  return marks.map((m) => ({ ...paintGrMark(terrain, veg, m), turn: m.turn }))
+}
+function paintGrMark(terrain: ReturnType<typeof sampleWorld>, veg: { conifers: Instance[]; broadleaves: Instance[]; rocks: Instance[] }, m: { x: number; z: number; toward: number }): GrMarkSpot {
+  const x = m.x - terrain.centerX
+  const z = m.z - terrain.centerZ
+  const t = (m.toward * Math.PI) / 180
+  // heading on the trail (x east, z south); the mark faces back toward the walker coming
+  const hx = Math.sin(t)
+  const hz = -Math.cos(t)
+  let best: { it: Instance; d: number; rock: boolean } | null = null
+  const look = (l: Instance[], rock: boolean) => {
+    for (const it of l) {
+      const dx = it.x - x
+      const dz = it.z - z
+      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue
+      if (rock ? it.sp === ROCK_STONE : it.sp === CON_DWARF) continue
+      const d = Math.hypot(dx, dz)
+      if (d < 5 && (!best || d < best.d)) best = { it, d, rock }
     }
-    look(veg.conifers, false)
-    look(veg.broadleaves, false)
-    look(veg.rocks, true)
-    const b = best as { it: Instance; d: number; rock: boolean } | null
-    if (!b) {
-      // a painted stone at the trail's edge
-      const sx = x - hz * 1.3
-      const sz = z + hx * 1.3
-      return { kind: 'stone' as const, x: sx, y: heightAt(terrain, sx, sz), z: sz, r: 0.32, h: 0.25, face: Math.atan2(-hx, -hz) }
-    }
-    const it = b.it
-    // face: from the object toward the trail point, turned toward the incoming walker
-    let fx = x - it.x - hx * 1.5
-    let fz = z - it.z - hz * 1.5
-    const fl = Math.hypot(fx, fz) || 1
-    fx /= fl
-    fz /= fl
-    if (b.rock) {
-      const half = rockHalf(it)
-      return { kind: 'rock' as const, x: it.x, y: it.y - ROCK_SINK * it.scale, z: it.z, r: rockRadius(it) * 0.95, h: Math.max(0.25, half * 0.5), face: Math.atan2(fx, fz) }
-    }
-    return { kind: 'tree' as const, x: it.x, y: it.y, z: it.z, r: 0.28 * it.scale + 0.02, h: 1.5, face: Math.atan2(fx, fz) }
-  })
+  }
+  look(veg.conifers, false)
+  look(veg.broadleaves, false)
+  look(veg.rocks, true)
+  const b = best as { it: Instance; d: number; rock: boolean } | null
+  if (!b) {
+    // a painted stone at the trail's edge
+    const sx = x - hz * 1.3
+    const sz = z + hx * 1.3
+    return { kind: 'stone' as const, x: sx, y: heightAt(terrain, sx, sz), z: sz, r: 0.32, h: 0.25, face: Math.atan2(-hx, -hz) }
+  }
+  const it = b.it
+  // face: from the object toward the trail point, turned toward the incoming walker
+  let fx = x - it.x - hx * 1.5
+  let fz = z - it.z - hz * 1.5
+  const fl = Math.hypot(fx, fz) || 1
+  fx /= fl
+  fz /= fl
+  if (b.rock) {
+    const half = rockHalf(it)
+    return { kind: 'rock' as const, x: it.x, y: it.y - ROCK_SINK * it.scale, z: it.z, r: rockRadius(it) * 0.95, h: Math.max(0.25, half * 0.5), face: Math.atan2(fx, fz) }
+  }
+  return { kind: 'tree' as const, x: it.x, y: it.y, z: it.z, r: 0.28 * it.scale + 0.02, h: 1.5, face: Math.atan2(fx, fz) }
 }
 
 /** ?debug=1: the three.js scene, camera and renderer on window.__bearingThree (inspection from the console / tests). */
@@ -316,6 +319,12 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     const grid = buildEcoGrid(terrain, valley.field, valley.ecology)
     const flora = placeFlora(terrain, valley.field, valley.seed, grid)
     const vegetation = { ...flora, bushes: placeScrub(terrain, valley.field, valley.seed), grass: [] as Instance[], flowers: [] as Instance[] }
+    // the clues stand in the open: no tree, rock or bush hides them (a 5 m clearing round each)
+    {
+      const spots = valley.clues.map((c) => ({ x: c.x - terrain.centerX, z: c.z - terrain.centerZ }))
+      const clear = (l: Instance[]) => l.filter((it) => !spots.some((p) => (it.x - p.x) ** 2 + (it.z - p.z) ** 2 < 25))
+      Object.assign(vegetation, { conifers: clear(vegetation.conifers), broadleaves: clear(vegetation.broadleaves), rocks: clear(vegetation.rocks), bushes: clear(vegetation.bushes) })
+    }
     // his cabin stands in a clearing he made: no tree, rock or thorn bush on it or his garden
     if (valley.goal.kind === 'home') {
       const gx = valley.goal.x - terrain.centerX
@@ -458,6 +467,14 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const eat = useJourney((s) => s.eat)
   const take = useJourney((s) => s.take)
   const [toast, setToast] = useState<string | null>(null)
+  // a new clue: when it was found (the note shows 3 s); the text of the clue you stand by (≤ READ_NEAR)
+  const [clueNote, setClueNote] = useState(0)
+  const [reading, setReading] = useState<string | null>(null)
+  useEffect(() => {
+    if (!clueNote) return
+    const id = window.setTimeout(() => setClueNote(0), 3000)
+    return () => window.clearTimeout(id)
+  }, [clueNote])
   // messages fade after a few seconds
   useEffect(() => {
     if (!toast) return
@@ -490,16 +507,27 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
           setToast(`A bush heavy with berries: +${BERRY_ENERGY} energy.`)
         }
       })
-      if (lines.length && !tookSteel) {
-        setToast(`Clue, pinned on your map: ${lines.join(' ')}`)
-        toastUntil = performance.now() + 9000
-      } else if (toastUntil && performance.now() > toastUntil) {
+      // a new clue: a short note (top left), the words themselves when you stand by it (the card below)
+      if (lines.length && !tookSteel) setClueNote(performance.now())
+      const found = useJourney.getState().run?.found ?? []
+      let read: string | null = null
+      let best = READ_NEAR
+      for (const i of found) {
+        const c = valley.clues[i]
+        const d = Math.hypot(c.x - world.terrain.centerX - p.x, c.z - world.terrain.centerZ - p.z)
+        if (d < best) {
+          best = d
+          read = clueLine(c)
+        }
+      }
+      setReading((prev) => (prev === read ? prev : read))
+      if (toastUntil && performance.now() > toastUntil) {
         toastUntil = 0
         setToast(null)
       }
     }, 500)
     return () => window.clearInterval(id)
-  }, [active, observe, eat, take, world, visit, scale])
+  }, [active, observe, eat, take, world, visit, scale, valley])
 
   // the camp: C pitch / pack up, R rest a while (a few minutes pass; what the scene spent is settled first)
   const camp = run?.camp ?? null
@@ -585,9 +613,33 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     (x: number, z: number) => valley.field.water(x + world.terrain.centerX, z + world.terrain.centerZ),
     [valley, world],
   )
+  // thorns slow you only inside an actual bush, not anywhere in a scrub zone: bushes in 4 m cells
+  const bushCells = useMemo(() => {
+    const m = new Map<number, Instance[]>()
+    for (const b of world.vegetation.bushes) {
+      const k = cellKey(Math.floor(b.x / 4), Math.floor(b.z / 4))
+      const l = m.get(k)
+      if (l) l.push(b)
+      else m.set(k, [b])
+    }
+    return m
+  }, [world])
   const scrubAt = useCallback(
-    (x: number, z: number) => valley.field.scrub(x + world.terrain.centerX, z + world.terrain.centerZ),
-    [valley, world],
+    (x: number, z: number) => {
+      const cx = Math.floor(x / 4)
+      const cz = Math.floor(z / 4)
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const l = bushCells.get(cellKey(cx + dx, cz + dz))
+          if (!l) continue
+          for (const b of l) {
+            const r = 1.1 * b.scale + 0.3 // the bush's crown, plus the explorer's body
+            if ((b.x - x) ** 2 + (b.z - z) ** 2 < r * r) return true
+          }
+        }
+      return false
+    },
+    [bushCells],
   )
   const groundAt = useCallback((x: number, z: number) => {
     const e = world.grid.at(x, z)
@@ -747,6 +799,20 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       {nearCamp && camp && !touch && (
         <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded bg-black/55 px-3 py-1.5 text-center font-mono text-xs text-white">
           ⛺ Camp{camp.fire ? ' · 🔥' : ''} · <b>R</b> rest 1 h · <b>C</b> pack up
+        </div>
+      )}
+      {clueNote > 0 && (
+        <div
+          className="pointer-events-none absolute z-20 rounded-md border border-amber-200/40 bg-[#3b2a1a]/85 px-3 py-1.5 font-serif text-sm text-amber-50 shadow-lg"
+          style={{ top: touch ? 'calc(3.5rem + env(safe-area-inset-top))' : '0.75rem', left: 'calc(0.75rem + env(safe-area-inset-left))' }}
+        >
+          📍 New clue added to the map
+        </div>
+      )}
+      {reading && (
+        // the clue's words, as if read up close (a note, a carving, a board)
+        <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2">
+          <div className="paper rounded-md px-5 py-4 font-serif text-base leading-snug shadow-2xl ring-1 ring-black/40">{reading}</div>
         </div>
       )}
       {toast && (

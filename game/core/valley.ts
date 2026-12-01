@@ -393,8 +393,8 @@ export const WAYMARK_STEP = 22
  * each pair of posts, so you can tell you are still on the way when the trail turns. None right after a broken
  * post (finding the way there is the point). `toward`: degrees from north the walker is heading at that point.
  */
-export function trailMarks(trail: Point[], clues: Clue[]): { x: number; z: number; toward: number }[] {
-  const out: { x: number; z: number; toward: number }[] = []
+export function trailMarks(trail: Point[], clues: Clue[]): { x: number; z: number; toward: number; turn?: number }[] {
+  const out: { x: number; z: number; toward: number; turn?: number }[] = []
   let k = 0
   for (let i = WAYMARK_FIRST; i < trail.length - 8; i += WAYMARK_STEP, k++) {
     const m = i + WAYMARK_STEP / 2
@@ -402,6 +402,20 @@ export function trailMarks(trail: Point[], clues: Clue[]): { x: number; z: numbe
     const a = trail[m - 3]
     const b = trail[m + 3]
     out.push({ x: trail[m].x, z: trail[m].z, toward: ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360 })
+  }
+  // where the trail bends (> 45° over ~24 m each side), the GR's turn sign just before the bend: the bands bent
+  // toward the new way (turn: 1 right, −1 left). Not on top of a post, and not two within ~48 m
+  const head = (a: Point, b: Point) => ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360
+  let last = -Infinity
+  for (let i = 8; i < trail.length - 8; i += 2) {
+    const before = head(trail[i - 6], trail[i])
+    const after = head(trail[i], trail[i + 6])
+    const d = ((after - before + 540) % 360) - 180
+    if (Math.abs(d) < 45 || i - last < 12) continue
+    const p = trail[i - 2]
+    if (clues.some((c) => c.kind === 'waymark' && Math.hypot(c.x - p.x, c.z - p.z) < 10)) continue
+    last = i
+    out.push({ x: p.x, z: p.z, toward: before, turn: d > 0 ? 1 : -1 })
   }
   return out
 }
