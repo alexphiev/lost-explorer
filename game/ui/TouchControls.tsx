@@ -1,6 +1,7 @@
 'use client'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { pressKey, releaseTouch, touchInput } from '@/game/state/touch'
+import { runStore } from '@/game/state/run'
 
 const STICK_R = 56 // px: how far the knob travels
 const DIR = 0.38 // share of the travel before a direction counts (8 directions, like the arrow keys)
@@ -82,6 +83,16 @@ function Btn({ label, sub, onDown, onUp, big = false }: { label: string; sub?: s
  * torch, binoculars), menu buttons top left (menu, map, sound). Drag anywhere else to turn the camera, pinch to zoom.
  */
 export default function TouchControls({ nearCamp, fire, torch, binoculars, muted }: { nearCamp: boolean; fire: boolean; torch: boolean; binoculars: boolean; muted: boolean }) {
+  // what makes sense right now (polled, not per frame): E only when it does something, camp only when stopped
+  const [ctx, setCtx] = useState({ act: '', still: false })
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const r = runStore.getState()
+      const still = r.audio.mode === 0 && r.audio.grounded && r.audio.speed < 0.3
+      setCtx((c) => (c.act === r.canAct && c.still === still ? c : { act: r.canAct, still }))
+    }, 200)
+    return () => window.clearInterval(id)
+  }, [])
   // unmounted with a finger still down (map opened, scene left): nothing stays pushed, the binoculars come down
   useEffect(() => {
     const blur = () => releaseTouch()
@@ -105,10 +116,11 @@ export default function TouchControls({ nearCamp, fire, torch, binoculars, muted
           {binoculars && <Btn label="B" sub="look far" onDown={() => pressKey('b')} onUp={() => pressKey('b', 'keyup')} />}
           {torch && <Btn label="T" sub="torch" onDown={() => pressKey('t')} />}
           {nearCamp && <Btn label="R" sub="rest" onDown={() => pressKey('r')} />}
-          <Btn label="C" sub={nearCamp ? 'pack up' : 'camp'} onDown={() => pressKey('c')} />
+          {(nearCamp || ctx.still) && <Btn label="⛺" sub={nearCamp ? 'pack up' : 'camp'} onDown={() => pressKey('c')} />}
+          <Btn label="🗺" sub="map" onDown={() => pressKey('m')} />
         </div>
         <div className="flex flex-col items-center gap-3">
-          <Btn label="E" sub="climb" onDown={() => pressKey('e')} />
+          {ctx.act && <Btn label="E" sub={ctx.act} onDown={() => pressKey('e')} />}
           <Btn
             big
             label="Jump"
@@ -125,9 +137,6 @@ export default function TouchControls({ nearCamp, fire, torch, binoculars, muted
         <a href="/" className="pointer-events-auto rounded bg-black/45 px-3 py-2 font-mono text-xs text-white">
           ← Menu
         </a>
-        <button className="pointer-events-auto rounded bg-black/45 px-3 py-2 font-mono text-xs text-white" onClick={() => pressKey('m')}>
-          Map
-        </button>
         <button className="pointer-events-auto rounded bg-black/45 px-3 py-2 font-mono text-xs text-white" onClick={() => pressKey('n')}>
           {muted ? '🔇' : '🔊'}
         </button>

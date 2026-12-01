@@ -404,6 +404,11 @@ export default function Player({
     }
   }, [terrain])
 
+  // nothing to act on once the explorer is gone (map, another run)
+  useEffect(() => () => {
+    runStore.getState().canAct = ''
+  }, [])
+
   // E = climb a tree / look around (letter by key so AZERTY works)
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -1408,6 +1413,8 @@ export default function Player({
       h.prompt.textContent = prompt
       g.prompt = prompt
     }
+    // the on-screen E button shows only when E does something, labelled with what (every frame: never stale)
+    run.canAct = prompt.startsWith('E ') ? (prompt.charCodeAt(3) === 99 ? 'climb' : 'look') : ''
     if (!chilling) g.coldTime = 0
     const warmthShown = chilling ? Math.round(clamp(strength / 100, 0, 1) * 100) / 100 : -1
     if (h?.warmth && warmthShown !== g.warmthShown) {
