@@ -301,6 +301,11 @@ in meadows, edges and open woods, graze and wander, raise their heads and face y
 away within ~42 m (farther if you run), never into water; dropped beyond 340 m, at most 2 herds. Small birds
 burst out of a tree crown 8–26 m away as you pass (likelier when you move fast), fly off and vanish after 7 s.
 
+**Built (second pass, #73):** who is about depends on the hour. Deer mostly at dawn and dusk (fewer by day and
+at night); rabbits by day in meadows and at edges (they hop); foxes, wild boars (a sow and piglets) and badgers at
+night, dawn and dusk; a tawny owl heard at night, sometimes answered (sound only). At most 3 groups at a time; each
+kind has its own distances to look up and to run, speed and flight (`KINDS` in `game/world/Animals.tsx`).
+
 ### 10.3 Order
 Deer and birds first (most life for the effort, and they work as wolf warnings), then wolves, then the rest.
 

@@ -1,6 +1,6 @@
 /**
  * Procedural sounds for the 3D scene (Web Audio, no files): footsteps by ground, splashes and strokes,
- * running water, wind and birds. One engine per scene; everything goes through a master gain (mute).
+ * running water, wind, birds by day and owls at night. One engine per scene; everything goes through a master gain (mute).
  */
 export type Surface = 'grass' | 'rock' | 'water' | 'litter'
 
@@ -11,6 +11,8 @@ export interface SoundEngine {
   /** ambient levels 0..1, eased */
   setAmbient: (water: number, rushing: number, wind: number) => void
   chirp: (pan: number, loud: number) => void
+  /** a tawny owl: `answer` = the female's sharp 'ke-wick' instead of the male's hoot */
+  hoot: (pan: number, loud: number, answer: boolean) => void
   setMuted: (m: boolean) => void
   close: () => void
 }
@@ -160,6 +162,50 @@ export function createSoundEngine(muted: boolean): SoundEngine {
         o.connect(g).connect(p)
         o.start(t)
         o.stop(t + 0.08)
+      }
+    },
+    hoot(pan, loud, answer) {
+      const p = ctx.createStereoPanner()
+      p.pan.value = pan
+      // a little air around it: a soft low-pass, the owl is somewhere in the trees
+      const lp = ctx.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = 1800
+      lp.connect(p).connect(master)
+      const note = (t: number, f0: number, f1: number, dur: number, vol: number, wobble = 0) => {
+        const o = ctx.createOscillator()
+        o.type = 'sine'
+        o.frequency.setValueAtTime(f0, t)
+        o.frequency.exponentialRampToValueAtTime(f1, t + dur)
+        if (wobble) {
+          // the long quavering 'hoo-oo-oo'
+          const lfo = ctx.createOscillator()
+          lfo.frequency.value = 9
+          const depth = ctx.createGain()
+          depth.gain.value = wobble
+          lfo.connect(depth).connect(o.frequency)
+          lfo.start(t)
+          lfo.stop(t + dur + 0.05)
+        }
+        const g = ctx.createGain()
+        g.gain.setValueAtTime(0, t)
+        g.gain.linearRampToValueAtTime(vol * loud, t + Math.min(0.08, dur * 0.3))
+        g.gain.setValueAtTime(vol * loud, t + dur * 0.7)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+        o.connect(g).connect(lp)
+        o.start(t)
+        o.stop(t + dur + 0.02)
+      }
+      const t = ctx.currentTime + 0.05
+      if (answer) {
+        // 'ke-wick': a sharp rise and drop
+        note(t, 1100, 1500, 0.12, 0.05)
+        note(t + 0.13, 1500, 950, 0.22, 0.05)
+      } else {
+        // 'hooo' … pause … 'hu' 'hu-hu-hooo' (quavering)
+        note(t, 430, 395, 0.6, 0.09)
+        note(t + 1.6, 410, 400, 0.12, 0.05)
+        note(t + 1.85, 420, 390, 1.1, 0.08, 14)
       }
     },
     setMuted(m) {

@@ -11,7 +11,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
 /**
  * Sounds of the 3D scene: footsteps and strokes follow the player's gait (frame loop), running water, wind and birds
- * follow where they stand (4×/s). Starts on the first key or click (browsers require it), silent while the scene is paused.
+ * follow where they stand (4×/s); at night an owl calls now and then, sometimes answered from the other side. Starts on the first key or click (browsers require it), silent while the scene is paused.
  */
 export default function SoundScape({ field, tile, active, getHour }: { field: HeightField; tile: Terrain; active: boolean; getHour: () => number }) {
   const engine = useRef<SoundEngine | null>(null)
@@ -47,6 +47,8 @@ export default function SoundScape({ field, tile, active, getHour }: { field: He
   // ambience: nearest running water, wind by height, birds by day
   useEffect(() => {
     if (!active) return
+    // delayed calls (an owl's answer): cancelled when the scene pauses or goes
+    const later = new Set<number>()
     const id = window.setInterval(() => {
       const e = engine.current
       if (!e) return
@@ -70,8 +72,25 @@ export default function SoundScape({ field, tile, active, getHour }: { field: He
       const hour = getHour()
       const day = hour > 6 && hour < 20 ? Math.min(1, (hour - 6) / 1.5, (20 - hour) / 1.5) : 0
       if (day > 0 && Math.random() < 0.07 * day * (1 - river * 0.7)) e.chirp(Math.random() * 1.6 - 0.8, 0.5 + Math.random() * 0.5)
+      // night (21:30–05:00): a tawny owl about every half minute, quieter over a river; a second one answers
+      const night = hour >= 21.5 || hour < 5
+      if (night && Math.random() < 0.008 * (1 - river * 0.6)) {
+        const pan = Math.random() * 1.6 - 0.8
+        const loud = 0.4 + Math.random() * 0.6
+        e.hoot(pan, loud, false)
+        if (Math.random() < 0.4) {
+          const t = window.setTimeout(() => {
+            later.delete(t)
+            engine.current?.hoot(-pan * 0.8, loud * 0.7, true)
+          }, 3500 + Math.random() * 2500)
+          later.add(t)
+        }
+      }
     }, 250)
-    return () => window.clearInterval(id)
+    return () => {
+      window.clearInterval(id)
+      for (const t of later) window.clearTimeout(t)
+    }
   }, [active, field, tile, getHour])
 
   // footsteps / strokes on each half gait cycle (Web Audio nodes are one-shot: a few tiny allocations per step)
