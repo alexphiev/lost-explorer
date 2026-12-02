@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
 import { runStore } from '@/game/state/run'
+import { useJourney } from '@/game/state/journey'
 import { heightAt, type Terrain } from '@/game/core/terrain'
 import type { EcoGrid } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
@@ -53,6 +54,8 @@ const KINDS: Record<Kind, KindDef> = {
 /** how common each kind is, before the hour and the ground */
 const KIND_BASE: [Kind, number][] = [['deer', 1], ['rabbit', 1.2], ['fox', 0.6], ['boar', 0.5], ['badger', 0.4]]
 const MAX_GROUPS = 3
+/** model spike: a herd of deer grazing ~22 m from the start of level 1 (whatever the hour), to see them up close */
+const TEST_DEER_AT_START = true
 
 /** the animals that roam (deer have their own model, the others share BeastModel) */
 export type Kind = 'deer' | 'rabbit' | 'fox' | 'boar' | 'badger'
@@ -563,6 +566,39 @@ export default function Animals({
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
   }, [seed])
+
+  // model spike: deer near the player at the start of level 1
+  const testHerd = useRef(false)
+  useEffect(() => {
+    if (!TEST_DEER_AT_START || !active || testHerd.current || useJourney.getState().level !== 1) return
+    testHerd.current = true
+    const p = runStore.getState().playerPosition
+    for (let t = 0; t < 16; t++) {
+      const a = (t / 16) * Math.PI * 2
+      const x = p.x + Math.cos(a) * 22
+      const z = p.z + Math.sin(a) * 22
+      if (wet(x, z)) continue
+      const deer: Deer[] = [0, 1, 2].map((k) => ({
+        kind: 'deer' as const,
+        scale: 1,
+        x: x + (k - 1) * 3,
+        z: z + (rnd() - 0.5) * 4,
+        yaw: rnd() * 6.28,
+        state: 0,
+        speed: 0,
+        phase: rnd() * 6,
+        head: 0,
+        t: rnd() * 5,
+        stag: k === 0,
+        fleeX: 0,
+        fleeZ: 0,
+      }))
+      herdsRef.current = [...herdsRef.current, { id: nextId.current++, deer }]
+      setHerds(herdsRef.current)
+      break
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
 
   // spawn and drop groups around the player (every 3 s, not in the frame loop): who comes depends on the hour
   useEffect(() => {
