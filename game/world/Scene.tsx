@@ -712,7 +712,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
             ))}
             <Water field={valley.field} tile={t} />
             <SoundScape field={valley.field} tile={t} active={active} getHour={getHour} />
-            <Animals terrain={t} grid={world.grid} waterAt={waterAt} trees={nearTrees} seed={valley.seed} active={active} />
+            <Animals terrain={t} grid={world.grid} waterAt={waterAt} trees={nearTrees} seed={valley.seed} active={active} getHour={getHour} />
             <Player
               spawn={world.spawn}
               terrain={t}

@@ -7,20 +7,59 @@ import type { EcoGrid } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
 
 /**
- * Animals, low-poly and animated in code (like the explorer): red deer herds that graze, look up and bolt, and
- * small birds that burst out of the trees as you pass. They make the land alive and say things without words:
- * a herd bolting away is something coming (later: the wolves), birds taking off mean someone passed.
+ * Animals, low-poly and animated in code (like the explorer): red deer herds that graze, look up and bolt; by day
+ * rabbits; at night, dawn and dusk foxes, wild boars and badgers; small birds that burst out of the trees as you
+ * pass. They make the land alive and say things without words: a herd bolting away is something coming (later:
+ * the wolves), birds taking off mean someone passed. Who is about depends on the hour and the ground.
  * Spawned around the player and dropped far away, a handful at a time. Local (tile) coordinates.
  */
 
 // ---------------------------------------------------------------- deer
 
-const ALERT = 70 // metres: heads come up
-const FLEE = 42 // metres: they bolt (farther if you run)
-const RUN = 9 // m/s bounding away
-const WALK = 0.6
+/**
+ * Per kind: where it lives, when it is about (weight by game hour), group size, how far it spawns and is dropped,
+ * when it looks up and when it runs (metres, farther if you run), how fast and how far it flees.
+ */
+interface KindDef {
+  homes: Set<string>
+  hours: (h: number) => number
+  group: [number, number]
+  spawn: [number, number]
+  drop: number
+  alert: number
+  flee: number
+  run: number
+  walk: number
+  fleeDist: number
+  /** rabbits hop: the body bounces, the legs barely swing */
+  hop?: boolean
+}
+const dawnDusk = (h: number) => (h >= 5 && h < 9) || (h >= 17.5 && h < 21.5)
+const dark = (h: number) => h >= 21.5 || h < 5
+const WOODS = new Set(['beech', 'conifer', 'birch', 'edge'])
+const KINDS: Record<Kind, KindDef> = {
+  // red deer: mostly at dawn and dusk, a few by day and at night
+  deer: { homes: new Set(['meadow', 'edge', 'birch', 'beech', 'alpine', 'riverside']), hours: (h) => (dawnDusk(h) ? 1 : dark(h) ? 0.3 : 0.25), group: [2, 4], spawn: [130, 260], drop: 340, alert: 70, flee: 42, run: 9, walk: 0.6, fleeDist: 160 },
+  // rabbits: by day in meadows and at forest edges; freeze, then dash
+  rabbit: { homes: new Set(['meadow', 'edge', 'alpine']), hours: (h) => (dawnDusk(h) ? 0.6 : dark(h) ? 0.05 : 1), group: [1, 2], spawn: [40, 95], drop: 160, alert: 22, flee: 11, run: 6, walk: 0.5, fleeDist: 40, hop: true },
+  // foxes: night, dawn and dusk; alone; slip away early
+  fox: { homes: new Set(['edge', 'meadow', 'birch', 'beech']), hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [1, 1], spawn: [55, 120], drop: 200, alert: 45, flee: 28, run: 7, walk: 0.9, fleeDist: 90 },
+  // wild boars: a sow and piglets in the woods; hold their ground, then crash away
+  boar: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [2, 5], spawn: [60, 130], drop: 220, alert: 35, flee: 18, run: 6.5, walk: 0.5, fleeDist: 100 },
+  // badgers: alone, slow, low to the ground, in the woods
+  badger: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.7 : 0.02), group: [1, 1], spawn: [40, 90], drop: 150, alert: 20, flee: 12, run: 3, walk: 0.35, fleeDist: 30 },
+}
+/** how common each kind is, before the hour and the ground */
+const KIND_BASE: [Kind, number][] = [['deer', 1], ['rabbit', 1.2], ['fox', 0.6], ['boar', 0.5], ['badger', 0.4]]
+const MAX_GROUPS = 3
+
+/** the animals that roam (deer have their own model, the others share BeastModel) */
+export type Kind = 'deer' | 'rabbit' | 'fox' | 'boar' | 'badger'
 
 interface Deer {
+  kind: Kind
+  /** 1 = adult (piglets are smaller) */
+  scale: number
   x: number
   z: number
   yaw: number
@@ -136,6 +175,157 @@ function DeerModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   )
 }
 
+// ---------------------------------------------------------------- rabbits, foxes, boars, badgers
+
+type V3 = [number, number, number]
+/** one box of a model: size, position, rotation, colour */
+type Part = [V3, V3, V3, string]
+interface BeastDef {
+  /** parts fixed to the body */
+  body: Part[]
+  /** the head pivot (grazing lowers it) and its parts */
+  neck: V3
+  head: Part[]
+  /** shoulder / hip pivots and the leg box below each */
+  legs: [number, number][]
+  legY: number
+  leg: [number, number, string]
+}
+const BEASTS: Record<Exclude<Kind, 'deer'>, BeastDef> = {
+  rabbit: {
+    body: [
+      [[0.17, 0.16, 0.28], [0, 0.17, 0], [0, 0, 0], '#8b7a66'],
+      [[0.13, 0.06, 0.2], [0, 0.1, 0], [0, 0, 0], '#cdbfa8'],
+      [[0.08, 0.08, 0.06], [0, 0.2, -0.16], [0, 0, 0], '#efeae0'],
+    ],
+    neck: [0, 0.22, 0.12],
+    head: [
+      [[0.11, 0.11, 0.13], [0, 0.03, 0.04], [0, 0, 0], '#8b7a66'],
+      [[0.03, 0.15, 0.05], [-0.03, 0.15, 0.0], [-0.2, 0, -0.1], '#7a6a58'],
+      [[0.03, 0.15, 0.05], [0.03, 0.15, 0.0], [-0.2, 0, 0.1], '#7a6a58'],
+    ],
+    legs: [[-0.05, 0.08], [0.05, 0.08], [-0.06, -0.1], [0.06, -0.1]],
+    legY: 0.12,
+    leg: [0.12, 0.04, '#6e6050'],
+  },
+  fox: {
+    body: [
+      [[0.17, 0.19, 0.58], [0, 0.42, 0], [0, 0, 0], '#c45f25'],
+      [[0.12, 0.1, 0.3], [0, 0.33, 0.12], [0, 0, 0], '#efe3cf'],
+      // the brush: long, low, white-tipped
+      [[0.11, 0.11, 0.42], [0, 0.34, -0.47], [-0.45, 0, 0], '#b8561f'],
+      [[0.1, 0.1, 0.09], [0, 0.22, -0.66], [-0.45, 0, 0], '#efe3cf'],
+    ],
+    neck: [0, 0.5, 0.3],
+    head: [
+      [[0.15, 0.13, 0.15], [0, 0.03, 0.06], [0, 0, 0], '#c45f25'],
+      [[0.07, 0.06, 0.14], [0, 0.0, 0.18], [0, 0, 0], '#efe3cf'],
+      [[0.04, 0.04, 0.04], [0, 0.02, 0.26], [0, 0, 0], '#1e1812'],
+      [[0.05, 0.1, 0.02], [-0.05, 0.13, 0.04], [0, 0, -0.2], '#2e2018'],
+      [[0.05, 0.1, 0.02], [0.05, 0.13, 0.04], [0, 0, 0.2], '#2e2018'],
+    ],
+    legs: [[-0.06, 0.22], [0.06, 0.22], [-0.06, -0.22], [0.06, -0.22]],
+    legY: 0.36,
+    leg: [0.36, 0.05, '#2e2018'],
+  },
+  boar: {
+    body: [
+      [[0.44, 0.5, 1.0], [0, 0.6, 0], [0, 0, 0], '#4a3c32'],
+      // a bristly ridge over the shoulders
+      [[0.16, 0.12, 0.55], [0, 0.88, 0.15], [0, 0, 0], '#2e2620'],
+      [[0.04, 0.16, 0.04], [0, 0.6, -0.52], [0.4, 0, 0], '#2e2620'],
+    ],
+    neck: [0, 0.62, 0.48],
+    head: [
+      [[0.3, 0.32, 0.36], [0, -0.02, 0.12], [0.35, 0, 0], '#3e322a'],
+      [[0.15, 0.13, 0.18], [0, -0.12, 0.33], [0.35, 0, 0], '#6e5a50'],
+      [[0.07, 0.1, 0.03], [-0.1, 0.16, 0.06], [0, 0, -0.3], '#2e2620'],
+      [[0.07, 0.1, 0.03], [0.1, 0.16, 0.06], [0, 0, 0.3], '#2e2620'],
+    ],
+    legs: [[-0.13, 0.32], [0.13, 0.32], [-0.13, -0.32], [0.13, -0.32]],
+    legY: 0.42,
+    leg: [0.42, 0.09, '#2a221c'],
+  },
+  badger: {
+    body: [
+      [[0.32, 0.22, 0.62], [0, 0.26, 0], [0, 0, 0], '#8b8a86'],
+      [[0.26, 0.06, 0.5], [0, 0.14, 0], [0, 0, 0], '#2a2826'],
+    ],
+    neck: [0, 0.27, 0.32],
+    // the white face with its two black stripes
+    head: [
+      [[0.17, 0.14, 0.2], [0, 0.0, 0.08], [0.15, 0, 0], '#e8e6e0'],
+      [[0.05, 0.145, 0.21], [-0.05, 0.005, 0.08], [0.15, 0, 0], '#1e1c1a'],
+      [[0.05, 0.145, 0.21], [0.05, 0.005, 0.08], [0.15, 0, 0], '#1e1c1a'],
+      [[0.06, 0.05, 0.08], [0, -0.04, 0.2], [0.15, 0, 0], '#1e1c1a'],
+    ],
+    legs: [[-0.11, 0.2], [0.11, 0.2], [-0.11, -0.2], [0.11, -0.2]],
+    legY: 0.18,
+    leg: [0.18, 0.07, '#1e1c1a'],
+  },
+}
+// one geometry per box size and one material per colour, shared by every animal of every kind
+const boxes = new Map<string, THREE.BoxGeometry>()
+const box = (v: V3) => {
+  const k = v.join(',')
+  let g = boxes.get(k)
+  if (!g) boxes.set(k, (g = new THREE.BoxGeometry(...v)))
+  return g
+}
+const colours = new Map<string, THREE.MeshLambertMaterial>()
+const paint = (c: string) => {
+  let m = colours.get(c)
+  if (!m) colours.set(c, (m = lam(c, true)))
+  return m
+}
+
+function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
+  const def = BEASTS[d.kind as Exclude<Kind, 'deer'>]
+  const hop = !!KINDS[d.kind].hop
+  const root = useRef<THREE.Group>(null)
+  const neck = useRef<THREE.Group>(null)
+  const legs = useRef<(THREE.Group | null)[]>([])
+  useFrame(() => {
+    const g = root.current
+    if (!g) return
+    const y = heightAt(terrain, d.x, d.z)
+    const running = d.state === 2
+    const moving = running || d.speed > 0.05
+    const amp = hop ? (moving ? 0.5 : 0) : running ? 0.9 : moving ? 0.45 : 0
+    const offs = running || hop ? RUN_OFFS : WALK_OFFS
+    for (let i = 0; i < 4; i++) {
+      const l = legs.current[i]
+      if (l) l.rotation.x = Math.sin(d.phase + offs[i]) * amp
+    }
+    // a rabbit bounds, the others jog
+    const bob = moving ? Math.abs(Math.sin(d.phase)) * (hop ? 0.16 : running ? 0.08 : 0.02) * d.scale : 0
+    g.position.set(d.x, y + bob, d.z)
+    g.rotation.y = d.yaw
+    g.scale.setScalar(d.scale)
+    if (neck.current) neck.current.rotation.x = 0.9 * (1 - d.head)
+  })
+  const part = ([size, pos, rot, c]: Part, i: number) => <mesh key={i} position={pos} rotation={rot} geometry={box(size)} material={paint(c)} castShadow={i === 0} />
+  return (
+    <group ref={root}>
+      {def.body.map(part)}
+      <group ref={neck} position={def.neck}>
+        {def.head.map(part)}
+      </group>
+      {def.legs.map(([x, z], i) => (
+        <group
+          key={i}
+          ref={(el) => {
+            legs.current[i] = el
+          }}
+          position={[x, def.legY, z]}
+        >
+          <mesh position={[0, -def.leg[0] / 2, 0]} geometry={box([def.leg[1], def.leg[0], def.leg[1]])} material={paint(def.leg[2])} />
+        </group>
+      ))}
+    </group>
+  )
+}
+
 // ---------------------------------------------------------------- birds
 
 interface Bird {
@@ -182,8 +372,6 @@ function BirdModel({ b }: { b: Bird }) {
 
 // ---------------------------------------------------------------- manager
 
-const DEER_HOME = new Set(['meadow', 'edge', 'birch', 'beech', 'alpine', 'riverside'])
-
 export default function Animals({
   terrain,
   grid,
@@ -191,6 +379,7 @@ export default function Animals({
   trees,
   seed,
   active,
+  getHour,
 }: {
   terrain: Terrain
   grid: EcoGrid
@@ -200,6 +389,8 @@ export default function Animals({
   seed: string
   /** false while the map is shown: animals freeze, no spawning */
   active: boolean
+  /** the game hour now (who is about) */
+  getHour: () => number
 }) {
   // the trees list changes as you walk: keep it in a ref so the birds' cooldown isn't reset
   const treesRef = useRef(trees)
@@ -230,25 +421,46 @@ export default function Animals({
     }
   }, [seed])
 
-  // spawn and drop herds around the player (every 3 s, not in the frame loop)
+  // spawn and drop groups around the player (every 3 s, not in the frame loop): who comes depends on the hour
   useEffect(() => {
     if (!active) return
     const id = window.setInterval(() => {
       const p = runStore.getState().playerPosition
-      // a herd goes once all of it is far (fleeing deer spread out)
-      let list = herdsRef.current.filter((h) => h.deer.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 340))
-      if (list.length < 2 && rnd() < 0.5) {
+      // a group goes once all of it is far (fleeing animals spread out)
+      let list = herdsRef.current.filter((h) => h.deer.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < KINDS[c.kind].drop))
+      if (list.length < MAX_GROUPS && rnd() < 0.5) {
+        const hour = getHour()
+        const weights = KIND_BASE.map(([k, w]) => [k, w * KINDS[k].hours(hour) * (k === 'deer' && list.filter((h) => h.deer[0].kind === 'deer').length >= 2 ? 0 : 1)] as const)
+        let pick = rnd() * weights.reduce((a, [, w]) => a + w, 0)
+        const kind = (weights.find(([, w]) => (pick -= w) < 0) ?? weights[0])[0]
+        const def = KINDS[kind]
         for (let t = 0; t < 12; t++) {
           const a = rnd() * Math.PI * 2
-          const r = 130 + rnd() * 130
+          const r = def.spawn[0] + rnd() * (def.spawn[1] - def.spawn[0])
           const x = p.x + Math.cos(a) * r
           const z = p.z + Math.sin(a) * r
           if (Math.abs(x) > terrain.size / 2 - 80 || Math.abs(z) > terrain.size / 2 - 80) continue
-          if (!DEER_HOME.has(grid.at(x, z)) || wet(x, z)) continue
-          const n = 2 + Math.floor(rnd() * 3)
+          if (!def.homes.has(grid.at(x, z)) || wet(x, z)) continue
+          const n = def.group[0] + Math.floor(rnd() * (def.group[1] - def.group[0] + 1))
           const deer: Deer[] = []
+          const spread = kind === 'deer' ? 14 : 5
           for (let k = 0; k < n; k++) {
-            deer.push({ x: x + (rnd() - 0.5) * 14, z: z + (rnd() - 0.5) * 14, yaw: rnd() * 6.28, state: 0, speed: 0, phase: rnd() * 6, head: 0, t: rnd() * 5, stag: k === 0 && rnd() < 0.6, fleeX: 0, fleeZ: 0 })
+            deer.push({
+              kind,
+              // boars: the sow first, then her piglets
+              scale: kind === 'boar' && k > 0 ? 0.45 : 1,
+              x: x + (rnd() - 0.5) * spread,
+              z: z + (rnd() - 0.5) * spread,
+              yaw: rnd() * 6.28,
+              state: 0,
+              speed: 0,
+              phase: rnd() * 6,
+              head: 0,
+              t: rnd() * 5,
+              stag: kind === 'deer' && k === 0 && rnd() < 0.6,
+              fleeX: 0,
+              fleeZ: 0,
+            })
           }
           list = [...list, { id: nextId.current++, deer }]
           break
@@ -258,7 +470,7 @@ export default function Animals({
     }, 3000)
     return () => window.clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [terrain, grid, waterAt, rnd, active])
+  }, [terrain, grid, waterAt, rnd, active, getHour])
 
   // birds burst out of a tree crown near you when you pass (more likely when you move fast)
   useEffect(() => {
@@ -312,22 +524,23 @@ export default function Animals({
     const p = st.playerPosition
     const running = st.audio.speed > 4.5
     for (const h of herdsRef.current) {
-      // the herd decides together: the nearest deer to you sets the mood
+      // the group decides together: the nearest one to you sets the mood
+      const def = KINDS[h.deer[0].kind]
       let dMin = Infinity
       for (const d of h.deer) dMin = Math.min(dMin, Math.hypot(d.x - p.x, d.z - p.z))
-      const flee = dMin < (running ? FLEE * 1.7 : FLEE)
-      const alert = dMin < (running ? ALERT * 1.6 : ALERT)
+      const flee = dMin < (running ? def.flee * 1.7 : def.flee)
+      const alert = dMin < (running ? def.alert * 1.6 : def.alert)
       for (const d of h.deer) {
         d.t -= dt
         if (flee && d.state !== 2) {
           d.state = 2
-          // away from you, fanned out a little; ~150 m, then they settle again
+          // away from you, fanned out a little; then they settle again
           const ax = d.x - p.x
           const az = d.z - p.z
           const al = Math.hypot(ax, az) || 1
           const spread = (rnd() - 0.5) * 0.6
-          d.fleeX = d.x + ((ax / al) * Math.cos(spread) - (az / al) * Math.sin(spread)) * 160
-          d.fleeZ = d.z + ((az / al) * Math.cos(spread) + (ax / al) * Math.sin(spread)) * 160
+          d.fleeX = d.x + ((ax / al) * Math.cos(spread) - (az / al) * Math.sin(spread)) * def.fleeDist
+          d.fleeZ = d.z + ((az / al) * Math.cos(spread) + (ax / al) * Math.sin(spread)) * def.fleeDist
         }
         if (d.state === 2) {
           const fx = d.fleeX - d.x
@@ -339,7 +552,7 @@ export default function Animals({
           } else {
             const want = Math.atan2(fx, fz)
             d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * Math.min(1, dt * 6)
-            d.speed = RUN
+            d.speed = def.run
           }
         } else if (alert) {
           // heads up, turned toward you, standing still
@@ -352,7 +565,7 @@ export default function Animals({
           // grazing: a few steps now and then
           if (d.t < 0) {
             d.t = 2 + rnd() * 5
-            d.speed = rnd() < 0.4 ? WALK : 0
+            d.speed = rnd() < 0.4 ? def.walk : 0
             d.yaw += (rnd() - 0.5) * 1.2
           }
         }
@@ -385,7 +598,8 @@ export default function Animals({
           d.x = nx
           d.z = nz
         }
-        d.phase += dt * (d.state === 2 ? 11 : d.speed * 7)
+        // stride rate: small animals take quicker steps
+        d.phase += dt * (d.state === 2 ? 11 : d.speed * 7) * (d.kind === 'deer' ? 1 : 1.6 / Math.max(0.5, d.scale))
         d.head += ((d.state === 0 && d.speed === 0 ? 0 : 1) - d.head) * Math.min(1, dt * (d.state === 2 ? 8 : 2))
       }
     }
@@ -403,7 +617,7 @@ export default function Animals({
 
   return (
     <>
-      {herds.map((h) => h.deer.map((d, i) => <DeerModel key={`${h.id}:${i}`} d={d} terrain={terrain} />))}
+      {herds.map((h) => h.deer.map((d, i) => (d.kind === 'deer' ? <DeerModel key={`${h.id}:${i}`} d={d} terrain={terrain} /> : <BeastModel key={`${h.id}:${i}`} d={d} terrain={terrain} />)))}
       {flocks.map((f) => f.birds.map((b, i) => <BirdModel key={`${f.id}:${i}`} b={b} />))}
     </>
   )
