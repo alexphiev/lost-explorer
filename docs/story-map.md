@@ -69,7 +69,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  S([08:30 start<br/>'You follow the GR, as planned']):::built --> GR[GR posts every ~88 m<br/>painted marks between]:::built
+  S([08:30 start<br/>'You follow the GR, as planned']):::built --> GR[GR posts every ~110 m<br/>each arrow straight at the next post<br/>the GR drawn on the map once seen]:::built
   GR --> RUIN{Ruin by the trail<br/>a third of the way}:::built
   RUIN -.-> |detour| STEEL[His stove, cold, recent<br/>FIRE STEEL - side quest]:::built
   RUIN --> GR2[GR winds on, easiest ground]:::built

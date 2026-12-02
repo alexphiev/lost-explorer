@@ -22,7 +22,7 @@ const CAMP_NEAR = 12
 const DEATH_DELAY_MS = 3600
 const cellKey = (cx: number, cz: number) => (cx + 2048) * 4096 + (cz + 2048)
 const READ_NEAR = 2.2 // m: stand this close to a clue you found and its words show
-import { trailMarks, type Point, type Valley } from '@/game/core/valley'
+import type { Point, Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
 import Terrain from './Terrain'
@@ -35,7 +35,7 @@ import Daylight, { DaylightFog, SUN_DIR } from './Daylight'
 import PostFX from './PostFX'
 import Village from './Village'
 import { placeTraces } from '@/game/core/traces'
-import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, GrMarks, RuinCamp, NorthStar, SummitTree, type GrMarkSpot } from './Landmarks'
+import { BerryBushes, Traces, CampProp, ClueProp, GoalProp, RuinCamp, NorthStar, SummitTree } from './Landmarks'
 import { campSpot, campVerdict } from '@/game/core/camp'
 import Decor, { LOG_HALF, LOG_R } from './Decor'
 
@@ -90,55 +90,6 @@ function WarmUp({ onReady }: { onReady: () => void }) {
     }
   })
   return null
-}
-
-/**
- * Puts each GR mark between two posts on something by the trail: the nearest trunk or rock within 5 m (the mark
- * faces whoever comes along the trail), else a small painted stone at the trail's edge. Local coordinates.
- */
-function paintGrMarks(terrain: ReturnType<typeof sampleWorld>, veg: { conifers: Instance[]; broadleaves: Instance[]; rocks: Instance[] }, marks: { x: number; z: number; toward: number; turn?: number }[]): GrMarkSpot[] {
-  return marks.map((m) => ({ ...paintGrMark(terrain, veg, m), turn: m.turn }))
-}
-function paintGrMark(terrain: ReturnType<typeof sampleWorld>, veg: { conifers: Instance[]; broadleaves: Instance[]; rocks: Instance[] }, m: { x: number; z: number; toward: number }): GrMarkSpot {
-  const x = m.x - terrain.centerX
-  const z = m.z - terrain.centerZ
-  const t = (m.toward * Math.PI) / 180
-  // heading on the trail (x east, z south); the mark faces back toward the walker coming
-  const hx = Math.sin(t)
-  const hz = -Math.cos(t)
-  let best: { it: Instance; d: number; rock: boolean } | null = null
-  const look = (l: Instance[], rock: boolean) => {
-    for (const it of l) {
-      const dx = it.x - x
-      const dz = it.z - z
-      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue
-      if (rock ? it.sp === ROCK_STONE : it.sp === CON_DWARF) continue
-      const d = Math.hypot(dx, dz)
-      if (d < 5 && (!best || d < best.d)) best = { it, d, rock }
-    }
-  }
-  look(veg.conifers, false)
-  look(veg.broadleaves, false)
-  look(veg.rocks, true)
-  const b = best as { it: Instance; d: number; rock: boolean } | null
-  if (!b) {
-    // a painted stone at the trail's edge
-    const sx = x - hz * 1.3
-    const sz = z + hx * 1.3
-    return { kind: 'stone' as const, x: sx, y: heightAt(terrain, sx, sz), z: sz, r: 0.32, h: 0.25, face: Math.atan2(-hx, -hz) }
-  }
-  const it = b.it
-  // face: from the object toward the trail point, turned toward the incoming walker
-  let fx = x - it.x - hx * 1.5
-  let fz = z - it.z - hz * 1.5
-  const fl = Math.hypot(fx, fz) || 1
-  fx /= fl
-  fz /= fl
-  if (b.rock) {
-    const half = rockHalf(it)
-    return { kind: 'rock' as const, x: it.x, y: it.y - ROCK_SINK * it.scale, z: it.z, r: rockRadius(it) * 0.95, h: Math.max(0.25, half * 0.5), face: Math.atan2(fx, fz) }
-  }
-  return { kind: 'tree' as const, x: it.x, y: it.y, z: it.z, r: 0.28 * it.scale + 0.02, h: 1.5, face: Math.atan2(fx, fz) }
 }
 
 /** ?debug=1: the three.js scene, camera and renderer on window.__bearingThree (inspection from the console / tests). */
@@ -342,7 +293,6 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
     return {
       terrain,
       grid,
-      grMarks: valley.trail ? paintGrMarks(terrain, vegetation, trailMarks(valley.trail, valley.clues)) : [],
       traces: (() => {
         const tr = placeTraces(terrain, grid, valley.seed)
         // level 1: the ruin where he slept, by the GR
@@ -756,7 +706,6 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
               <SummitTree key={i} x={p.x} y={p.y} z={p.z} />
             ))}
             {camp && <CampProp at={{ x: camp.x - world.terrain.centerX, y: heightAt(world.terrain, camp.x - world.terrain.centerX, camp.z - world.terrain.centerZ), z: camp.z - world.terrain.centerZ, rotation: 0 }} fire={camp.fire} />}
-            <GrMarks spots={world.grMarks} />
             {world.ruin && <RuinCamp at={world.ruin} steel={!run?.items?.includes('firesteel')} />}
             {world.clues.map((c, i) => (
               <ClueProp key={i} kind={c.kind} at={c.at} broken={c.broken} />

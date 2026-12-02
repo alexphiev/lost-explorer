@@ -2,7 +2,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useClock, useJourney } from '@/game/state/journey'
 import { runStore } from '@/game/state/run'
-import { HURT, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
+import { HURT, TRAIL_CHUNK, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
 import { completion, levelById, LEVELS } from '@/game/core/levels'
 import { MAP_SIZE } from '@/game/core/valley'
 import { FOG_UNSEEN, fogAt } from '@/game/core/viewshed'
@@ -199,6 +199,33 @@ export default function MapView() {
 
     // landmarks you have seen
     for (const l of valley.landmarks) if (fogAt(valley.map, run.fog, l.x, l.z) !== FOG_UNSEEN) pin(l.kind, l.x, l.z, l.label)
+
+    // the GR, the stretches you have seen: white and red dashes like its paint (never ahead of where you have been)
+    if (valley.trail && run.trailSeen?.length) {
+      const t = valley.trail
+      const stretch = () => {
+        ctx.beginPath()
+        for (const c of run.trailSeen!) {
+          const a = c * TRAIL_CHUNK
+          const b = Math.min(t.length - 1, a + TRAIL_CHUNK)
+          ctx.moveTo(sx(t[a].x), sz(t[a].z))
+          for (let i = a + 1; i <= b; i++) ctx.lineTo(sx(t[i].x), sz(t[i].z))
+        }
+        ctx.stroke()
+      }
+      ctx.lineCap = 'butt'
+      ctx.lineJoin = 'round'
+      ctx.strokeStyle = '#f4f1e8'
+      ctx.lineWidth = 4
+      ctx.setLineDash([])
+      stretch()
+      ctx.strokeStyle = '#c8202a'
+      ctx.lineWidth = 4
+      ctx.setLineDash([7, 7])
+      stretch()
+      ctx.setLineDash([])
+      ctx.lineCap = 'round'
+    }
 
     // walked path
     ctx.strokeStyle = '#7a1f1f'
