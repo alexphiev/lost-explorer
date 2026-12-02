@@ -176,7 +176,7 @@ the player use them (`MODEL_RADIUS` in Vegetation.tsx, re-split every 10 m walke
 procedural models (first try used them for the whole near tier, ~2 km²: 5 fps). Spruce/fir/pine/larch/dwarf pine = PineTree_2/1/4/5/3, dead = DeadTree_1,
 beech/oak/alder = NormalTree_1/2/3, birch/willow = BirchTree_2/1, rocks = Rock_2/1/3/4, bushes = Bush, hazel =
 Bush_Large. Much heavier than the procedural ones (pines ~2k triangles, broadleaves ~7–8k, vs ~100): the point is
-to measure fps on phones. Off: `USE_NATURE_MODELS = false`. The pack has no ground texture.
+to measure fps on phones. Result: ~30 fps on desktop with a 60 m radius, too slow for phones: switched off (`USE_NATURE_MODELS = false`). The pack has no ground texture.
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,

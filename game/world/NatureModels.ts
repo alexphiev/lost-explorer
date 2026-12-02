@@ -15,7 +15,7 @@ import type { Model } from './species'
  * per material) scaled to the procedural model's height, so instancing, chunks and wind stay as they are. The far
  * tier keeps the cheap procedural models. Off: `USE_NATURE_MODELS = false`.
  */
-export const USE_NATURE_MODELS = true
+export const USE_NATURE_MODELS = false
 
 /** species (same order as species.ts) → model file; null keeps the procedural one */
 const MAP = {
