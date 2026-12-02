@@ -168,6 +168,8 @@ behaviour (graze, alert, flee). Packed with `scripts/pack-model.mjs` (3 MB → ~
 procedural model shows while loading and stays behind `USE_MODELS`. To judge on a phone: look, frame rate, sizes.
 For the spike, animals let you come close: deer, foxes and boars look up at 20–25 m and flee at 10 m, rabbits and badgers at 8 m and 4 m (were 20–70 and 11–42 m;
 ×1.6–1.7 when you run). Level 1 starts with a test herd of 3 deer ~22 m away (`TEST_DEER_AT_START`, remove after the spike).
+Explorer model tried and reverted (same PR): Quaternius Adventurer on foot only, procedural explorer for climb / swim /
+falls; the swap and the look didn't fit, the procedural explorer stays.
 Nature perf spike (same PR): near trees, rocks and bushes are Quaternius Stylized Nature models (CC0) with their
 textures (bark, alpha-tested leaf cards, rock), from `public/assets/nature` (models 1.4 MB with the textures at 512²;
 packed with `scripts/pack-static.mjs`, FBX-only ones converted with FBX2glTF first). `game/world/NatureModels.ts`
