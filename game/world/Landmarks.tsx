@@ -8,7 +8,7 @@ import { makeRng } from '@/game/core/rng'
 import type { Line, Traces as TracesData } from '@/game/core/traces'
 import * as THREE from 'three/webgpu'
 import { useFrame } from '@react-three/fiber'
-import { BallCollider, CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
+import { CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
 import type { Anchor } from '@/game/core/placement'
 import type { ClueKind, GoalKind } from '@/game/core/goals'
 
@@ -54,6 +54,8 @@ export function ClueProp({ kind, at, broken }: { kind: ClueKind; at: Anchor; bro
         </RigidBody>
       ) : kind === 'notice' ? (
         <TrailClosed />
+      ) : kind === 'footprints' ? (
+        <BootPrints />
       ) : kind === 'signpost' ? (
         <>
           <mesh position={[0, 1.1, 0]} castShadow>
@@ -998,22 +1000,14 @@ function AbandonedHouse() {
   )
 }
 
-/** Where the GR is closed: a rockfall across the trail, a barrier with red and white tape, a board with a notice. */
+/** Where the GR is closed for the search: a barrier with red and white tape, a board with the missing-person notice. */
 function TrailClosed() {
+  // the posts are long and sunk into the ground (a slope under the barrier never leaves one hanging)
   return (
     <>
-      {[[-1.6, 0.5, -2.2, 0.9], [0.4, 0.7, -2.8, 1.2], [2.2, 0.45, -2, 0.8], [-0.4, 0.35, -1.6, 0.6]].map(([x, y, z, r], i) => (
-        <group key={i}>
-          <mesh position={[x, y, z]} castShadow receiveShadow>
-            <dodecahedronGeometry args={[r, 0]} />
-            <meshLambertMaterial color={i % 2 ? '#7d776c' : STONE} flatShading />
-          </mesh>
-          <BallCollider args={[r * 0.85]} position={[x, y, z]} />
-        </group>
-      ))}
       {[-1.5, 1.5].map((x, i) => (
-        <mesh key={i} position={[x, 0.55, 0]} castShadow>
-          <boxGeometry args={[0.09, 1.1, 0.09]} />
+        <mesh key={i} position={[x, 0.15, 0]} castShadow>
+          <boxGeometry args={[0.09, 1.9, 0.09]} />
           <meshLambertMaterial color={WOOD} />
         </mesh>
       ))}
@@ -1023,9 +1017,9 @@ function TrailClosed() {
           <meshLambertMaterial color={k % 2 ? '#c8202a' : '#f2f2ee'} />
         </mesh>
       ))}
-      {/* the board, and the notice pinned on it */}
-      <mesh position={[2.3, 0.75, 0.3]} castShadow>
-        <boxGeometry args={[0.08, 1.5, 0.08]} />
+      {/* the board, with the notice and its photo pinned on it */}
+      <mesh position={[2.3, 0.35, 0.3]} castShadow>
+        <boxGeometry args={[0.08, 2.3, 0.08]} />
         <meshLambertMaterial color={WOOD} />
       </mesh>
       <mesh position={[2.3, 1.35, 0.36]}>
@@ -1036,7 +1030,25 @@ function TrailClosed() {
         <planeGeometry args={[0.3, 0.42]} />
         <meshLambertMaterial color="#ece6d6" />
       </mesh>
+      <mesh position={[2.3, 1.45, 0.39]}>
+        <planeGeometry args={[0.16, 0.16]} />
+        <meshLambertMaterial color="#8a7a66" />
+      </mesh>
       <CuboidCollider args={[1.6, 0.6, 0.3]} position={[0, 0.6, 0]} />
+    </>
+  )
+}
+
+/** A line of boot prints leading away (local +x = the way he went): alternate left and right, a stride apart. */
+function BootPrints() {
+  return (
+    <>
+      {Array.from({ length: 8 }, (_, i) => (
+        <mesh key={i} position={[i * 0.58, 0.03, i % 2 ? 0.13 : -0.13]} rotation={[0, (i % 2 ? 0.08 : -0.08), 0]}>
+          <boxGeometry args={[0.32, 0.05, 0.13]} />
+          <meshLambertMaterial color="#35291f" />
+        </mesh>
+      ))}
     </>
   )
 }

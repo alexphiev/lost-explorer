@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useClock, useJourney } from '@/game/state/journey'
 import { runStore } from '@/game/state/run'
-import { HURT, TRAIL_CHUNK, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
+import { HURT, bearingTo, compassName, formatHour, minutesLeft } from '@/game/core/travel'
 import { completion, levelById, LEVELS } from '@/game/core/levels'
 import { MAP_SIZE } from '@/game/core/valley'
 import { FOG_UNSEEN, fogAt } from '@/game/core/viewshed'
@@ -153,6 +153,27 @@ export default function MapView() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
+  // where each GR post (and the closure's board) sits along the trail: the point of the trail nearest to it
+  const trailAt = useMemo(() => {
+    const t = valley?.trail
+    if (!valley || !t) return []
+    const out: { clue: number; at: number }[] = []
+    valley.clues.forEach((c, clue) => {
+      if (c.kind !== 'waymark' && c.kind !== 'notice') return
+      let best = 0
+      let bd = Infinity
+      for (let i = 0; i < t.length; i++) {
+        const d = (t[i].x - c.x) ** 2 + (t[i].z - c.z) ** 2
+        if (d < bd) {
+          bd = d
+          best = i
+        }
+      }
+      out.push({ clue, at: best })
+    })
+    return out
+  }, [valley])
+
   // draw map + overlays on every state change
   useEffect(() => {
     const canvas = canvasRef.current
@@ -209,16 +230,16 @@ export default function MapView() {
     // landmarks you have seen
     for (const l of valley.landmarks) if (fogAt(valley.map, run.fog, l.x, l.z) !== FOG_UNSEEN) pin(l.kind, l.x, l.z, l.label)
 
-    // the GR, the stretches you have seen: white and red dashes like its paint (never ahead of where you have been)
-    if (valley.trail && run.trailSeen?.length) {
+    // the GR between the posts you have found: from one found post to the next one you found (even if one in
+    // between was missed), so only what you have actually followed shows. White and red dashes like its paint
+    if (valley.trail && trailAt.length) {
       const t = valley.trail
+      const seen = trailAt.filter((p) => run.found?.includes(p.clue)).sort((a, b) => a.at - b.at)
       const stretch = () => {
         ctx.beginPath()
-        for (const c of run.trailSeen!) {
-          const a = c * TRAIL_CHUNK
-          const b = Math.min(t.length - 1, a + TRAIL_CHUNK)
-          ctx.moveTo(sx(t[a].x), sz(t[a].z))
-          for (let i = a + 1; i <= b; i++) ctx.lineTo(sx(t[i].x), sz(t[i].z))
+        for (let k = 0; k + 1 < seen.length; k++) {
+          ctx.moveTo(sx(t[seen[k].at].x), sz(t[seen[k].at].z))
+          for (let i = seen[k].at + 1; i <= seen[k + 1].at; i++) ctx.lineTo(sx(t[i].x), sz(t[i].z))
         }
         ctx.stroke()
       }
@@ -291,8 +312,8 @@ export default function MapView() {
       ctx.restore()
     }
 
-    // player, with the way you were looking (the 3D camera): a cone like a phone map's
-    const look = runStore.getState().view
+    // player, with the way the explorer faces (the body, not the camera): a cone like a phone map's
+    const look = runStore.getState().facing
     const la = Math.atan2(look.x, -look.z)
     ctx.save()
     ctx.translate(px, pz)
@@ -373,7 +394,7 @@ export default function MapView() {
     ctx.restore()
 
     hits.current = found
-  }, [valley, run, bearing, vp, eco, tick])
+  }, [valley, run, bearing, vp, eco, tick, trailAt])
 
   // ---- zoom and pan: wheel, drag, pinch, +/- buttons; a tap (no drag) sets the bearing ----
   const toWorld = (px: number, py: number) => {
@@ -509,7 +530,7 @@ export default function MapView() {
           const groups = new Map<string, { name: string; found: number; of: number }>()
           const either = { name: 'Where he left the trail', found: 0, of: 1 }
           valley.clues.forEach((c, i) => {
-            if (c.kind === 'waymark' && !c.broken && !c.his) return
+            if ((c.kind === 'waymark' && !c.broken && !c.his) || c.crumb) return
             const seen = run.found?.includes(i) ?? false
             if (c.broken || c.kind === 'notice') {
               if (seen) either.found = 1

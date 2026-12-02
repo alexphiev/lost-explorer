@@ -15,13 +15,14 @@ import { heightAt, sampleWorld } from '@/game/core/terrain'
 import { buildEcoGrid, placeFlora } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
 import { anchorIn, placeScrub, placeBerries, placeDecor, placeGround, placeVillage, safeSpawn } from '@/game/core/placement'
-import { BERRY_ENERGY, clueLine, DAY_START, formatHour, HURT, hoursUsed, limitHours, minutesLeft, NIGHT_COLD_PER_MIN, NIGHTFALL, RESERVE_HUNGER_PER_MIN, STARVING_PER_MIN } from '@/game/core/travel'
+import { BERRY_ENERGY, clueCard, DAY_START, formatHour, HURT, hoursUsed, limitHours, minutesLeft, NIGHT_COLD_PER_MIN, NIGHTFALL, RESERVE_HUNGER_PER_MIN, STARVING_PER_MIN } from '@/game/core/travel'
 
 /** metres: within this of your camp you are "at camp" (rest, sleep, the fire's warmth) */
 const CAMP_NEAR = 12
 const DEATH_DELAY_MS = 3600
 const cellKey = (cx: number, cz: number) => (cx + 2048) * 4096 + (cz + 2048)
-const READ_NEAR = 2.2 // m: stand this close to a clue you found and its words show
+const READ_NEAR = 2 // m: stand this close to a clue you found and its card shows
+type Card = { about: string; written?: string[] }
 import type { Point, Valley } from '@/game/core/valley'
 import type { WaterSample } from '@/game/core/rivers'
 import { HAZE_COOL } from '@/game/render/tsl/atmosphere'
@@ -419,7 +420,7 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
   const [toast, setToast] = useState<string | null>(null)
   // a new clue: when it was found (the note shows 3 s); the text of the clue you stand by (≤ READ_NEAR)
   const [clueNote, setClueNote] = useState(0)
-  const [reading, setReading] = useState<string | null>(null)
+  const [reading, setReading] = useState<Card | null>(null)
   useEffect(() => {
     if (!clueNote) return
     const id = window.setTimeout(() => setClueNote(0), 3000)
@@ -460,17 +461,19 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
       // a new clue: a short note (top left), the words themselves when you stand by it (the card below)
       if (lines.length && !tookSteel) setClueNote(performance.now())
       const found = useJourney.getState().run?.found ?? []
-      let read: string | null = null
+      let read: Card | null = null
       let best = READ_NEAR
       for (const i of found) {
         const c = valley.clues[i]
         const d = Math.hypot(c.x - world.terrain.centerX - p.x, c.z - world.terrain.centerZ - p.z)
-        if (d < best) {
+        const card = d < best ? clueCard(c, valley.compass) : null
+        if (card) {
           best = d
-          read = clueLine(c)
+          read = card
         }
       }
-      setReading((prev) => (prev === read ? prev : read))
+      // the same card (same clue) keeps its object: no re-render every half second
+      setReading((prev) => (prev && read && prev.about === read.about && prev.written?.join('|') === read.written?.join('|') ? prev : read))
       if (toastUntil && performance.now() > toastUntil) {
         toastUntil = 0
         setToast(null)
@@ -759,9 +762,25 @@ export default function Scene({ valley, center, active }: { valley: Valley; cent
         </div>
       )}
       {reading && (
-        // the clue's words, as if read up close (a note, a carving, a board)
-        <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2">
-          <div className="paper rounded-md px-5 py-4 font-serif text-base leading-snug shadow-2xl ring-1 ring-black/40">{reading}</div>
+        // up close, at the bottom of the screen so the thing itself stays in view: what it is, and (apart) the text
+        // on it, whole, to read yourself
+        <div
+          className="pointer-events-none absolute left-1/2 z-20 flex w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2"
+          style={{ bottom: touch ? 'calc(10.5rem + env(safe-area-inset-bottom))' : '6.5rem' }}
+        >
+          <div className="rounded-md bg-[#3b2a1a]/85 px-3 py-1.5 text-center font-serif text-xs italic leading-snug text-amber-50 shadow-lg">{reading.about}</div>
+          {reading.written && (
+            <div
+              className="mx-auto min-w-48 max-w-full -rotate-1 rounded-sm bg-[#f4efe2] px-6 py-4 text-center text-lg leading-snug text-[#2b2a33] shadow-xl ring-1 ring-black/30"
+              style={{ fontFamily: '"Segoe Script", "Bradley Hand", "Comic Sans MS", cursive' }}
+            >
+              {reading.written.map((l, i) => (
+                <div key={i} className={l ? '' : 'h-3'}>
+                  {l}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {toast && (

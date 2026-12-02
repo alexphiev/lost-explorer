@@ -30,6 +30,8 @@ interface Run {
   audio: PlayerAudio
   /** where the camera looks, horizontal unit vector (written by the frame loop): clues must be seen to be found */
   view: { x: number; z: number }
+  /** where the explorer's body faces (horizontal unit vector, written by the frame loop): the map's cone */
+  facing: { x: number; z: number }
   /** 1 in the dark (set by the scene once a second): falls are likelier */
   night: number
   /** performance.now() when the current 3D scene started (0 = none) */
@@ -44,5 +46,5 @@ interface Run {
   canAct: string
 }
 
-export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, reserveLoss: 0, view: { x: 0, z: -1 }, night: 0, sceneEnteredAt: 0, rope: false, torch: false, zoom: false, canAct: '', audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false, litter: false } }))
+export const useRun = create<Run>(() => ({ playerPosition: { x: 0, y: 0, z: 0 }, coldLoss: 0, injury: 0, fatigue: 0, reserveLoss: 0, view: { x: 0, z: -1 }, facing: { x: 0, z: -1 }, night: 0, sceneEnteredAt: 0, rope: false, torch: false, zoom: false, canAct: '', audio: { mode: 0, speed: 0, phase: 0, grounded: true, wade: 0, rock: false, litter: false } }))
 export const runStore = useRun

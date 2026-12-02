@@ -371,6 +371,7 @@ export default function Player({
     prevHv: 0,
     steepTime: 0,
     dead: false, // out of health: down for good
+    noGrabT: 0, // s after letting go (jump, slip): the slope or rock in front can't catch you again yet
     climbDownT: 0, // s: just went over the edge to climb down (no exit back onto the lip yet)
     downX: 0, // the way you walked over the edge (horizontal unit vector)
     downZ: 0,
@@ -447,6 +448,7 @@ export default function Player({
     const hurt = hp < HURT
     input.run = ((focused && k.run) || tch.run) && !hurt // too hurt to run
     const jumpPressed = input.jump && !g.jumpHeld
+    g.noGrabT = Math.max(0, g.noGrabT - Math.min(rawDt, 0.05))
     g.jumpHeld = input.jump
     const ePressed = g.ePressed
     g.ePressed = false
@@ -616,7 +618,7 @@ export default function Player({
         toCustom('swim')
         g.swimVx = e.currLinVel.x * 0.5
         g.swimVz = e.currLinVel.z * 0.5
-      } else if (anyMove && (grounded || sliding0 || feet - hC < 0.5)) {
+      } else if (anyMove && g.noGrabT <= 0 && (grounded || sliding0 || feet - hC < 0.5)) {
         // → climb a rock in front of you
         const rock = nearest(0, 0.3, fwd.x, fwd.z, true)
         if (rock >= 0 && climbableAt(rock).top > feet + 0.7) {
@@ -873,7 +875,9 @@ export default function Player({
         } else if (feetNow <= c.ground + 0.05 && upDown < 0) toGround()
       }
       if (g.mode === 'climb' && (jumpPressed || g.grip <= 0)) {
-        // push away from the wall (a jump) or slip when the grip is gone
+        // push away from the wall (a jump) or slip when the grip is gone; whatever keys are held, nothing catches
+        // you again for a moment (walking into the slope would grab it back the same frame)
+        g.noGrabT = 0.7
         const away = g.grip <= 0 ? 0.8 : 2.5
         const fx = Math.sin(g.yaw)
         const fz = Math.cos(g.yaw)
@@ -1462,6 +1466,16 @@ export default function Player({
       if (vl > 1e-3) {
         run.view.x = vx / vl
         run.view.z = vz / vl
+      }
+      // and where the body faces: the walking direction, not the camera (on foot the body is what ecctrl turns)
+      const bf = e.bodyZAxis
+      const bl = Math.hypot(bf.x, bf.z)
+      if (g.mode === 'ground' && bl > 1e-3) {
+        run.facing.x = bf.x / bl
+        run.facing.z = bf.z / bl
+      } else if (g.mode !== 'ground') {
+        run.facing.x = Math.sin(g.yaw)
+        run.facing.z = Math.cos(g.yaw)
       }
     }
     const dx = c.position.x - tx

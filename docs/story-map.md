@@ -77,7 +77,7 @@ flowchart TD
   GR2 --> CUT{Post at ~60 %:<br/>arrow cut with a knife}:::built
   CUT --> |look around| PRINTS[His boot prints<br/>leave the trail]:::built
   PRINTS --> PRINTS2[More prints<br/>toward a hollow]:::built
-  CUT -.-> |keep to the GR| END[GR end: rockfall, barrier<br/>MISSING notice: his face]:::built
+  CUT -.-> |keep to the GR| END[GR end: closed for the search<br/>MISSING notice: his face]:::built
   END --> |'last seen near the old farm house'| HOUSE
   PRINTS2 --> HOUSE[Abandoned house<br/>hidden in a hollow]:::built
   HOUSE --> NOTE[His note: 'don't look for me'<br/>'No. Not this time.']:::built

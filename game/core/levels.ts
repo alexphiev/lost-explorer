@@ -74,7 +74,7 @@ export const LEVELS: Level[] = [
     seed: 'bearing-01-first-light',
     blurb: 'A long-distance trail, red and white marks, a valley. You follow the GR, as planned.',
     spec: {
-      // the GR runs to a closure (rockfall) at ~600–800 m; the level ends off the trail, at an abandoned house
+      // the GR runs to a closure (closed for the search) at ~600–800 m; the level ends off the trail, at an abandoned house
       goal: 'house',
       distance: [600, 800],
       clues: [],
