@@ -170,15 +170,8 @@ For the spike, animals let you come close: deer, foxes and boars look up at 20�
 ×1.6–1.7 when you run). Level 1 starts with a test herd of 3 deer ~22 m away (`TEST_DEER_AT_START`, remove after the spike).
 Explorer model tried and reverted (same PR): Quaternius Adventurer on foot only, procedural explorer for climb / swim /
 falls; the swap and the look didn't fit, the procedural explorer stays.
-Nature perf spike (same PR): near trees, rocks and bushes are Quaternius Stylized Nature models (CC0) with their
-textures (bark, alpha-tested leaf cards, rock), from `public/assets/nature` (models 1.4 MB with the textures at 512²;
-packed with `scripts/pack-static.mjs`, FBX-only ones converted with FBX2glTF first). `game/world/NatureModels.ts`
-bakes each into one geometry (a group per material) at the procedural model's height. Only instances within 60 m of
-the player use them (`MODEL_RADIUS` in Vegetation.tsx, re-split every 10 m walked); everything else keeps the
-procedural models (first try used them for the whole near tier, ~2 km²: 5 fps). Spruce/fir/pine/larch/dwarf pine = PineTree_2/1/4/5/3, dead = DeadTree_1,
-beech/oak/alder = NormalTree_1/2/3, birch/willow = BirchTree_2/1, rocks = Rock_2/1/3/4, bushes = Bush, hazel =
-Bush_Large. Much heavier than the procedural ones (pines ~2k triangles, broadleaves ~7–8k, vs ~100): the point is
-to measure fps on phones. Result: ~30 fps on desktop with a 60 m radius, too slow for phones: switched off (`USE_NATURE_MODELS = false`). The pack has no ground texture.
+Nature models (Quaternius textured trees, rocks, bushes) were tried too: ~30 fps on desktop even within 60 m of
+the player, too heavy for phones; removed.
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,
