@@ -161,12 +161,12 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
   the line; level 1 initials and far howl
 
 ## Current task
-GR (#70, merged): posts ~110 m apart, each pointing straight at the next post (no painted marks on trees and rocks, no turn
-signs); the stretches of the GR you have seen are drawn on the map (white and red dashes). Level 1 follow-ups in #68
-(heading-up map, dusk visibility of small clues).
-Map look (#71): a simplified, sharp map (see `game/map/renderMap.ts`): flat height bands, soft
-hillshade, thickets as patches, contours / shores / streams as vector lines (sharp at any zoom), the fog a separate
-soft overlay. Checked on screenshots at desktop and phone size.
+Level 1 feedback #2 (PR open): the cut post moved far from the start and past the trail's closest approach; a line of
+his prints every ~45 m to the house; the closure is for the search (no rockfall); cards at the bottom of the screen
+with the text on the clue shown whole; the GR on the map between found posts; the map cone shows the body's facing;
+letting go of a climb with Space holds even with the arrows pressed. Reading the closure's notice draws the
+search area (a 200 m zone around the house, off its centre) on the map: how a player who reaches the closure finds
+the house without a compass.
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,

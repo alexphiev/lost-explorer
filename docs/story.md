@@ -46,12 +46,24 @@ The clue kinds of `game/core/goals.ts` already fit; their journal lines get rewr
 brothers at the start of the same trail, years ago. Not explained.
 
 **Two ways in, not one** (built): the GR does **not** lead to the house. It runs on (~3.6 km of switchbacks; the closure is 600–800 m from the start as the crow flies) to a
-closure: a rockfall, a barrier, and pinned on the board a faded **missing-person notice** with your brother's
-face, "last seen near the old farm house", pointing to it. The attentive player gets there sooner: at ~60 % of the
-trail one post's arrow lies in the grass, **cut clean with a knife** ("Someone wanted the trail to end here"), and
-his boot prints leave the trail 30 m away toward a hollow 200–450 m off the GR, where the house stands (≥ 150 m
-from any trail point, ≥ 500 m from the start, out of sight from the trail). Both players end at the same table;
-one knows he is missing before reading the note, the other learns it from the note itself.
+closure: a barrier and a board with the **missing-person notice** (his face, the text to read yourself: "last seen
+on this trail, heading for the old farm house, off the path"), the trail being **closed for the search** (not a
+rockfall: nothing falls on a ridge). The attentive player gets there sooner: on the stretch past the trail's closest
+approach to the start, as far from the start as that allows (so it is walked past, not skipped by heading straight
+for the house), one post's arrow lies in the grass, **cut clean with a knife** ("Someone wanted the trail to end
+here"), and a line of his boot prints leaves the trail ~25 m away, then another every ~45 m, each pointing at the
+next, to a hollow where the house stands (≥ 150 m from any trail point, ≥ 500 m from the start, out of sight from
+the trail). Both players end at the same table; one knows he is missing before reading the note, the other learns
+it from the note itself.
+
+**No compass in level 1, so nothing says "north":** the journal and the cards say what you see, never a bearing.
+The arrow on a post, a line of prints and a text on a board are the only directions. The notice has a **search area**: reading
+it draws a dashed zone about 200 m round on the map (the house lies inside it, off its centre), so the map, and its
+cone showing where you face, is how you find your way there. The player who followed his prints already knows.
+
+**Reading:** a clue with a text on it (the notice, the initials carved on a post) shows a card at the bottom of the
+screen when you stand within 2 m: what it is, apart, and the text whole on a paper, to read yourself.
+The GR is drawn on the map between the posts you have found (also across a post you missed).
 
 **On the way** (all optional, easy to miss):
 - The GR posts (built): about 110 m apart, each arrow pointing straight at the next post (sooner where the trail bends); no painted marks on trees or rocks, they misled more than they helped. The stretches of the GR you have seen are drawn on the map. The cut arrow (built: where he left the trail).

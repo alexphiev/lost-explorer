@@ -34,6 +34,9 @@ export interface Valley {
   bezel?: number
   /** level 1: the ruin where he slept, a little off the GR (his stove, and the fire steel: a side quest) */
   ruin?: Point
+  /** level 1: the search area marked on the missing-person notice; reading the notice draws it on the map. The house
+   *  lies inside it, off its centre (a zone to search, not a pin) */
+  searchArea?: { x: number; z: number; r: number }
   /** a fire needs the fire steel (campaign levels: found in level 1, carried over) */
   fireSteel: boolean
   /** journal line on arrival, instead of the goal's own */
@@ -64,6 +67,10 @@ export interface Clue extends Point {
   name?: string
   /** a trail post that is also one of his traces (the initials carved in level 1) */
   his?: boolean
+  /** only scenery to follow (a line of prints): never found, never in the journal, on the map or in the score */
+  crumb?: boolean
+  /** a text carved or written on it, shown whole when you stand by it (instead of the kind's own) */
+  written?: string[]
 }
 
 export interface Landmark {
@@ -265,6 +272,14 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
     }
   }
   const ruin = trail && spec.goal === 'house' ? placeRuin(site, seed, trail) : undefined
+  // the search area on the notice: 200 m round, its centre 40–90 m from the house
+  let searchArea: Valley['searchArea']
+  if (trail && goal.kind === 'house' && clues.some((c) => c.kind === 'notice')) {
+    const r = makeRng(seed, 'search')
+    const a = r() * Math.PI * 2
+    const off = 40 + r() * 50
+    searchArea = { x: goal.x + Math.cos(a) * off, z: goal.z + Math.sin(a) * off, r: 200 }
+  }
   // campaign levels: a fire needs the fire steel (level 1's ruin, carried over); free valleys don't
   const fireSteel = spec !== DEFAULT_SPEC
   // the level tells its clues as his traces
@@ -280,13 +295,15 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
     if (post) {
       post.his = true
       post.name = 'Initials on a post'
-      post.text = 'A trail post with the red and white mark. Carved low on the wood, half grown over: two sets of initials, his and yours, and a year. You carved them together, that summer. The arrow points {dir}.'
+      post.text = 'A trail post with the red and white mark. Low on the wood, half grown over, something is carved. The arrow shows the way on.'
+      // two sets of initials and a year: his and yours, from the summer you walked it together
+      post.written = ['T + M', "summer '04"]
     }
   }
   // the bezel only if the goal really was chosen on a bearing (else no bearing at all)
   const bezel = onBearing ? Math.round(bearingOf(goal.x, goal.z)) % 360 : undefined
   const intro = spec.intro?.replaceAll('{bezel}', String(bezel ?? ''))
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, found: spec.found, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, searchArea, fireSteel, found: spec.found, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**
@@ -470,14 +487,21 @@ function hideHouse(s: SiteInfo, seed: string, trail: Point[], clues: Clue[]): { 
     }
   }
   if (!best || !path) return null
-  // his prints: one ~25 m from the post (seen when you look around it), one around two thirds of the way
-  const at = (f: number) => path[Math.min(path.length - 2, Math.max(1, Math.round(f * (path.length - 1))))]
-  const p1 = path.find((p) => Math.hypot(p.x - cut.x, p.z - cut.z) > 22) ?? at(0.2)
-  const p2 = at(0.65)
-  const prints: Clue[] = [
-    { kind: 'footprints', x: p1.x, z: p1.z, bearing: bearingTo(p1, p2) },
-    { kind: 'footprints', x: p2.x, z: p2.z, bearing: bearingTo(p2, best!) },
-  ]
+  // his prints: a line of them every ~45 m along the way, each pointing at the next (the last at the house). The
+  // first (~25 m from the post, seen when you look around it) is a clue; the rest are only there to follow
+  // (`crumb`: no journal line, no pin, not counted). Without a compass, what you see is all you have.
+  const crumbs: Point[] = []
+  let next = 25
+  let walked = 0
+  for (let i = 1; i < path.length; i++) {
+    walked += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z)
+    if (walked >= next && Math.hypot(path[i].x - best.x, path[i].z - best.z) > 22) {
+      crumbs.push(path[i])
+      next = walked + 45
+    }
+  }
+  if (!crumbs.length) crumbs.push(path[Math.floor(path.length / 2)])
+  const prints: Clue[] = crumbs.map((p, k) => ({ kind: 'footprints', x: p.x, z: p.z, bearing: bearingTo(p, k + 1 < crumbs.length ? crumbs[k + 1] : best!), ...(k > 0 ? { crumb: true } : {}) }))
   // the closure at the trail's end
   const end = trail[trail.length - 1]
   const before = trail[Math.max(0, trail.length - 6)]
@@ -523,7 +547,24 @@ function waymarks(s: SiteInfo, trail: Point[]): Clue[] {
   })
   // past the middle of the trail, one post has lost its arrow: it lies in the grass and the player must find the
   // way alone. Not near the end: from there the village is already in sight
-  if (out.length >= 6) out[Math.floor(out.length * 0.6)].broken = true
+  // Where: after the trail's closest approach to the start (you join it around there and walk on toward the end,
+  // so you pass it), as far from the start as that allows, with a post or two left before the end
+  if (out.length >= 6) {
+    const dist = (c: Clue) => Math.hypot(c.x, c.z)
+    let near = 0
+    out.forEach((c, i) => {
+      if (dist(c) < dist(out[near])) near = i
+    })
+    let pick = Math.floor(out.length * 0.6)
+    let far = -1
+    for (let i = near + 2; i <= out.length - 3; i++) {
+      if (dist(out[i]) > far) {
+        far = dist(out[i])
+        pick = i
+      }
+    }
+    out[pick].broken = true
+  }
   return out
 }
 

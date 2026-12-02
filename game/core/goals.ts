@@ -7,7 +7,7 @@ export type ClueKind =
   | 'lantern' | 'fireflies' | 'embers'
   // a long-distance trail's posts (GR: red and white marks)
   | 'waymark'
-  // where the GR is closed (level 1): a rockfall, a board, a missing-person notice
+  // where the GR is closed (level 1): a barrier and a board with a missing-person notice
   | 'notice'
   // his misleading traces (levels 3–4): each tells on itself once you look (docs/story.md §11)
   | 'backtrack' | 'falseblaze'
@@ -110,6 +110,10 @@ export interface ClueDef {
   far: boolean
   /** only shows at night (a light): far ones are seen from up to ~900 m in line of sight, near ones (fireflies) up close */
   night?: boolean
+  /** the same without a compass (level 1: you have none yet): what you see, never which way it points */
+  blind?: string
+  /** a text on the thing itself (a notice, a carving): shown whole when you stand by it, never summed up */
+  written?: string[]
 }
 
 export const CLUES: Record<ClueKind, ClueDef> = {
@@ -117,7 +121,7 @@ export const CLUES: Record<ClueKind, ClueDef> = {
   signpost: { name: 'Signpost', text: 'A weathered signpost. Its only arm, half rotten, points {dir}.', far: false },
   fence: { name: 'Broken fence', text: 'A sagging wire fence. Pastures can’t be far, somewhere {dir}.', far: false },
   line: { name: 'Fishing line', text: 'A fishing line snagged on a branch, a float still on it. Someone came this way, heading {dir}.', far: false },
-  footprints: { name: 'Boot prints', text: 'Boot prints dried in the mud, walking {dir}.', far: false },
+  footprints: { name: 'Boot prints', text: 'Boot prints dried in the mud, walking {dir}.', blind: 'Boot prints dried in the mud, a line of them, leaving the trail.', far: false },
   tin: { name: 'Bait tin', text: 'An empty bait tin, rusted through. A faint path leads {dir}.', far: false },
   cairn: { name: 'Cairn', text: 'A cairn, stones piled with care. Its top stone points {dir}.', far: true },
   piton: { name: 'Rusty piton', text: 'A rusty piton driven into the rock, an old rope frayed to nothing. The ledge continues {dir}.', far: false },
@@ -126,10 +130,12 @@ export const CLUES: Record<ClueKind, ClueDef> = {
   oar: { name: 'Lost oar', text: 'A broken oar washed into the reeds. The shore curves away {dir}.', far: false },
   buoy: { name: 'Net buoy', text: 'A faded net buoy tangled in the grass, carried here from the {dir}.', far: false },
   firepit: { name: 'Old fire', text: 'A ring of blackened stones, ash still dry under a flat rock. Footprints leave {dir}.', far: false },
-  waymark: { name: 'GR trail post', text: 'A trail post with the red and white mark of the GR. Its arrow points {dir}.', far: false },
+  waymark: { name: 'GR trail post', text: 'A trail post with the red and white mark of the GR. Its arrow points {dir}.', blind: 'A trail post with the red and white mark of the GR. Its arrow shows the way on.', far: false },
   notice: {
     name: 'Trail closed',
-    text: 'A barrier across the GR: CLOSED, ROCKFALL. Pinned to the board, a faded missing-person notice. The face in the photo is your brother’s. “Last seen near the old farm house,” to the {dir}.',
+    text: 'A barrier across the GR, and a board with a missing-person notice pinned to it. The face in the photo is your brother’s. You copy the search area onto your map.',
+    blind: 'A barrier across the GR, and a board with a missing-person notice pinned to it. The face in the photo is your brother’s. You copy the search area onto your map.',
+    written: ['MISSING', 'Last seen on this trail,', 'heading for the old farm house,', 'off the path.', '', 'Search area:', 'see the map.', '', 'The GR is closed', 'while the search goes on.'],
     far: false,
   },
   backtrack: {

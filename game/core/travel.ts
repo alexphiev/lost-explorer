@@ -125,8 +125,6 @@ export interface RunState {
   found: number[]
   /** passed close to a small goal (cabin, boat…): it shows on the map */
   goalSeen?: boolean
-  /** stretches of the GR trail seen so far (chunks of TRAIL_CHUNK trail points): they are drawn on the map */
-  trailSeen?: number[]
   /** berry bushes already eaten (indices into the scene's berry list) */
   eaten?: number[]
   /** saw the goal's light at night */
@@ -227,7 +225,7 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
   let found = s.found ?? []
   let marks = s.marks ?? []
   v.clues.forEach((c, i) => {
-    if (found.includes(i)) return
+    if (found.includes(i) || c.crumb) return
     const def = CLUES[c.kind]
     if (def.night && !night) return // lights only show in the dark
     const d = Math.hypot(c.x - x, c.z - z)
@@ -238,7 +236,7 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
     found = [...found, i]
     // on the map: where it is, not where it points (reading the land is the player's job)
     marks = [...marks, { kind: 'clue', x: c.x, z: c.z, label: c.broken ? 'Broken trail post' : c.name ?? def.name, day: s.day, hour, clue: c.kind }]
-    lines.push(clueLine(c))
+    lines.push(clueLine(c, v.compass))
   })
   // the abandoned house hides in a hollow off the trail: it shows on the map only once you are close
   const goalSeen = s.goalSeen || Math.hypot(v.goal.x - x, v.goal.z - z) < (v.goal.kind === 'house' ? 100 : GOAL_NEAR)
@@ -252,38 +250,25 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
       lines.push(`Far to the ${compassName(bearingTo(x, z, v.goal.x, v.goal.z))}, a light in the dark: ${GOALS[v.goal.kind].light}.`)
     }
   }
-  const trailSeen = seeTrail(v, s.trailSeen, x, z, eye, !view)
-  if (!lines.length && goalSeen === !!s.goalSeen && trailSeen === s.trailSeen) return { state: s, lines }
-  return { state: { ...s, found, marks, goalSeen, lightSeen, trailSeen }, lines }
+  if (!lines.length && goalSeen === !!s.goalSeen) return { state: s, lines }
+  return { state: { ...s, found, marks, goalSeen, lightSeen }, lines }
 }
 
-/** Trail points per revealed stretch of the GR (~32 m). */
-export const TRAIL_CHUNK = 8
+/** What a clue says in the journal: what you see (and, with a compass, which way it points). Never the written text. */
+export function clueLine(c: Clue, compass = true): string {
+  if (c.broken) return 'A trail post with the red and white mark, its arrow lying in the grass at its foot. Not snapped: cut clean, with a knife. Someone wanted the trail to end here.'
+  const def = CLUES[c.kind]
+  return (c.text ?? (compass ? def.text : (def.blind ?? def.text))).replace('{dir}', compassName(c.bearing))
+}
 
 /**
- * The stretches of the GR you have seen: within 30 m on foot, or in sight within 150 m when looking around from a
- * viewpoint (no view direction). Returns `seen` itself when nothing is new.
+ * The card shown when you stand by a clue you found: what it is (`about`) apart from the text on it (`written`, shown
+ * whole, to read yourself). Clues with neither (most) show nothing: the world is the clue.
  */
-function seeTrail(v: Valley, seen: number[] | undefined, x: number, z: number, eye: number, around: boolean): number[] | undefined {
-  const t = v.trail
-  if (!t) return seen
-  const r = around ? 150 : 30
-  let next = seen
-  for (let i = 0; i < t.length; i += 2) {
-    const d = Math.hypot(t[i].x - x, t[i].z - z)
-    if (d > r) continue
-    const c = Math.floor(i / TRAIL_CHUNK)
-    if (next?.includes(c)) continue
-    if (d > 40 && !inSight(v, x, z, eye, t[i].x, t[i].z, 0.5)) continue
-    next = [...(next ?? []), c]
-  }
-  return next
-}
-
-/** What a clue says (journal, and the card shown when you stand by it). */
-export function clueLine(c: Clue): string {
-  if (c.broken) return 'A trail post with the red and white mark, its arrow lying in the grass at its foot. Not snapped: cut clean, with a knife. Someone wanted the trail to end here.'
-  return (c.text ?? CLUES[c.kind].text).replace('{dir}', compassName(c.bearing))
+export function clueCard(c: Clue, compass = true): { about: string; written?: string[] } | null {
+  const written = c.written ?? CLUES[c.kind].written
+  if (!written && !c.broken) return null
+  return { about: clueLine(c, compass), written }
 }
 
 const LIGHT_RANGE = 900 // metres: a lantern or embers in the dark
