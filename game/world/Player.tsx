@@ -1,5 +1,5 @@
 'use client'
-import { Suspense, useEffect, useRef, useState, useMemo } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useKeyboardControls } from '@react-three/drei'
 import { touchInput } from '@/game/state/touch'
@@ -11,7 +11,6 @@ import { createWaterSample, type WaterSample } from '@/game/core/rivers'
 import { runStore } from '@/game/state/run'
 import { brushPlayer, brushSpeed } from '@/game/render/tsl/wind'
 import { bodyDropFor, footAlongCycle, HIP_Y, solveLeg, solveLimb, createLimbAngles, slopeSpeedFactor, strideLength, THIGH, type FootTarget, type LegAngles } from './gait'
-import { CharacterModel, USE_CHARACTER_MODEL } from './CharacterModel'
 import { climbPose, createPose, fallPose, mantlePose, scrambleArms, swimPose } from './poses'
 import { HURT, RESERVE_WEAR, STAMINA, STAMINA_REGEN_DELAY } from '@/game/core/travel'
 
@@ -1553,11 +1552,6 @@ export default function Player({
       >
         {/* feet at -1.0 (capsule bottom -0.8, float height 0.2) */}
         <group ref={root}>
-          {USE_CHARACTER_MODEL && (
-            <Suspense fallback={null}>
-              <CharacterModel state={s} procedural={body} />
-            </Suspense>
-          )}
           <group ref={body}>
             <Leg x={HIP_X} thigh={thighs[0]} shin={shins[0]} ankle={ankles[0]} />
             <Leg x={-HIP_X} thigh={thighs[1]} shin={shins[1]} ankle={ankles[1]} />
