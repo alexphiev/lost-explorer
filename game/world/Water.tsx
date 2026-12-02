@@ -13,6 +13,7 @@ import {
   float,
   Fn,
   fract,
+  If,
   Loop,
   max,
   mix,
@@ -26,7 +27,6 @@ import {
   reflect,
   sin,
   smoothstep,
-  step,
   time,
   uniform,
   uniformArray,
@@ -87,16 +87,19 @@ const rippleField = Fn(([pos]: [typeof worldXZ]) => {
   Loop(RIPPLES, ({ i }) => {
     const r = ripples.element(i) as unknown as V4
     const age = rippleNow.sub(r.z)
-    const live = step(0, age).mul(float(1).sub(smoothstep(RIPPLE_LIFE * 0.4, RIPPLE_LIFE, age)))
-    const off = pos.sub(r.xy)
-    const d = off.length().add(0.001)
-    const x = d.sub(age.mul(RIPPLE_SPEED))
-    // a band of 2–3 wavelets at the front, weaker as it spreads
-    const env = exp(x.mul(x).mul(-2.5)).mul(live).mul(r.w).div(age.mul(RIPPLE_SPEED).mul(0.7).add(1))
-    h.addAssign(sin(x.mul(8)).mul(env))
-    const dw = cos(x.mul(8)).mul(env)
-    gx.addAssign(off.x.div(d).mul(dw))
-    gz.addAssign(off.y.div(d).mul(dw))
+    // a dead or empty slot costs nothing (and a calm lake, with no live ring at all, costs just this test ×16)
+    If(age.greaterThanEqual(0).and(age.lessThan(RIPPLE_LIFE)), () => {
+      const live = float(1).sub(smoothstep(RIPPLE_LIFE * 0.4, RIPPLE_LIFE, age))
+      const off = pos.sub(r.xy)
+      const d = off.length().add(0.001)
+      const x = d.sub(age.mul(RIPPLE_SPEED))
+      // a band of 2–3 wavelets at the front, weaker as it spreads
+      const env = exp(x.mul(x).mul(-2.5)).mul(live).mul(r.w).div(age.mul(RIPPLE_SPEED).mul(0.7).add(1))
+      h.addAssign(sin(x.mul(8)).mul(env))
+      const dw = cos(x.mul(8)).mul(env)
+      gx.addAssign(off.x.div(d).mul(dw))
+      gz.addAssign(off.y.div(d).mul(dw))
+    })
   })
   return vec3(h, gx, gz)
 })
@@ -167,7 +170,8 @@ function makeWaterMaterial(flowing: boolean, up: 'y' | 'z') {
     .add(off.div(d).mul(cos(d.mul(5).sub(t.mul(4))).mul(smoothstep(2.5, 0.4, d)).mul(wakeStrength).mul(0.25)))
     .add(wakeDir.mul(cos(along.mul(3.5).sub(t.mul(6))).mul(inside).mul(trail).mul(0.35)))
     .add(rings.yz.mul(0.9))
-  m.normalNode = normalize(normalView.add(vec3(tilt.x, 0, tilt.y).mul(0.35)))
+  const perturbed = normalize(normalView.add(vec3(tilt.x, 0, tilt.y).mul(0.35)))
+  m.normalNode = perturbed
 
   // colour by depth: turquoise in the shallows, clear blue deeper; the sky's colour at grazing angles, light crests.
   // Lit partly by itself (emissive): without an environment map a PBR surface goes near black in the shade.
@@ -200,7 +204,7 @@ function makeWaterMaterial(flowing: boolean, up: 'y' | 'z') {
   }
   // the sun on the water: sharp glints that twinkle on the moving surface, by day
   const sunView = cameraViewMatrix.mul(vec4(sunDir, 0)).xyz.normalize()
-  const mirror = reflect(positionViewDirection.negate(), normalView)
+  const mirror = reflect(positionViewDirection.negate(), perturbed) // the glints dance on the waves, wake and rings
   const sparkle = smoothstep(0.55, 0.85, mx_noise_float(vec3(world.x.mul(2.5), world.y.mul(2.5), t.mul(1.5))))
   const glint = max(dot(mirror, sunView), 0).pow(220).mul(sparkle.mul(0.7).add(0.3)).mul(smoothstep(0.0, 0.12, sunDir.y))
   m.colorNode = col
@@ -280,7 +284,16 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
   )
   useEffect(() => () => lakes.forEach((k) => k.geo.dispose()), [lakes])
   const streams = useMemo(() => buildStreams(field, tile), [field, tile])
-  const last = useMemo(() => ({ x: 0, z: 0, y: 0, stir: 0, speed: 0, dx: 0, dz: 1, phase: 0, inWater: false, clock: 0, idle: 0, next: 0 }), [])
+  const last = useMemo(() => ({ x: 0, z: 0, y: 0, stir: 0, speed: 0, dx: 0, dz: 1, phase: 0, inWater: false, clock: 0, idle: 0, next: 0, drop: 0, first: true }), [])
+  // the rings are shared by the water materials (one Water per scene): start clean on mount, so a remount never
+  // replays old ones, and leave nothing behind
+  useEffect(() => {
+    for (const r of rippleList) r.set(0, 0, -100, 0)
+    rippleNow.value = 0
+    return () => {
+      for (const r of rippleList) r.set(0, 0, -100, 0)
+    }
+  }, [])
   // a ring on the water at (x, z): written over the oldest one
   const ring = useCallback(
     (x: number, z: number, strength: number) => {
@@ -295,15 +308,21 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
     mesh.frustumCulled = false
     mesh.count = DROPS
     const state = Array.from({ length: DROPS }, () => ({ x: 0, y: -1000, z: 0, vx: 0, vy: 0, vz: 0, life: 0 }))
+    // parked: an instanced mesh starts with identity matrices (every droplet at the origin)
+    DUMMY.position.set(0, -1000, 0)
+    DUMMY.scale.setScalar(0)
+    DUMMY.updateMatrix()
+    for (let k = 0; k < DROPS; k++) mesh.setMatrixAt(k, DUMMY.matrix)
     return { mesh, state }
   }, [])
   useEffect(() => () => drops.mesh.dispose(), [drops])
   const splash = useCallback(
     (x: number, y: number, z: number, strength: number) => {
       const n = Math.round(DROPS * Math.min(1, strength))
-      for (let k = 0, used = 0; k < DROPS && used < n; k++) {
-        const d = drops.state[k]
-        if (d.life > 0) continue
+      // a ring buffer like the rings: a new splash takes over the oldest droplets
+      for (let used = 0; used < n; used++) {
+        const d = drops.state[last.drop]
+        last.drop = (last.drop + 1) % DROPS
         const a = Math.random() * Math.PI * 2
         const out = 0.6 + Math.random() * 1.6
         d.x = x
@@ -313,7 +332,6 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
         d.vz = Math.sin(a) * out
         d.vy = (2 + Math.random() * 2.5) * Math.min(1.2, strength)
         d.life = 0.6 + Math.random() * 0.4
-        used++
       }
     },
     [drops],
@@ -344,6 +362,14 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
     const ground = heightAt(tile, p.x, p.z)
     const inWater = level > ground + 0.05 && p.y - 1 < level
     // falling or jumping in: a big ring and a splash, more the faster you came down
+    // (the first frame only reads the state: no splash for starting in the water)
+    if (last.first) {
+      last.first = false
+      last.y = p.y
+      last.inWater = inWater
+      last.x = p.x
+      last.z = p.z
+    }
     const vy = dt > 0 ? (p.y - last.y) / dt : 0
     last.y = p.y
     if (inWater && !last.inWater) {
@@ -360,16 +386,22 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
     if (inWater) {
       if (crossed && a.mode === 2) ring(p.x, p.z, 0.7)
       else if (crossed && a.mode === 0 && a.speed > 0.4) ring(p.x, p.z, 0.35 + Math.min(0.4, a.speed * 0.1))
-      last.idle += dt
-      if (a.speed < 0.3 && last.idle > 1.8) {
-        ring(p.x, p.z, 0.2)
-        last.idle = 0
-      }
-    }
-    // droplets fly and fall back
+      // standing still: a small ring every ~2 s (the timer only runs while still, and starts over after moving)
+      if (a.speed < 0.3) {
+        last.idle += dt
+        if (last.idle > 1.8) {
+          ring(p.x, p.z, 0.2)
+          last.idle = 0
+        }
+      } else last.idle = 0
+    } else last.idle = 0
+    // droplets fly and fall back; nothing is recomputed or uploaded while none is in the air
     const o = DUMMY
+    let any = false
     for (let k = 0; k < DROPS; k++) {
       const d = drops.state[k]
+      if (d.life <= 0 && d.y < -500) continue // already parked
+      any = true
       if (d.life > 0) {
         d.life -= dt
         d.vy -= 9.8 * dt
@@ -377,12 +409,14 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
         d.y += d.vy * dt
         d.z += d.vz * dt
       }
-      o.position.set(d.x, d.life > 0 ? d.y : -1000, d.z)
-      o.scale.setScalar(d.life > 0 ? 0.5 + d.life : 0)
+      const flying = d.life > 0
+      if (!flying) d.y = -1000
+      o.position.set(d.x, d.y, d.z)
+      o.scale.setScalar(flying ? 0.5 + d.life : 0)
       o.updateMatrix()
       drops.mesh.setMatrixAt(k, o.matrix)
     }
-    drops.mesh.instanceMatrix.needsUpdate = true
+    if (any) drops.mesh.instanceMatrix.needsUpdate = true
     const mx = p.x - last.x
     const mz = p.z - last.z
     const moved = dt > 0 ? Math.hypot(mx, mz) / dt : 0
