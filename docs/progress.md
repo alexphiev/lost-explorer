@@ -166,6 +166,8 @@ instead of the procedural boxes: `game/world/AnimalModel.tsx` loads `public/asse
 skeleton per animal, swaps the materials for flat Lambert and plays Idle / Eating / Walk / Gallop from the existing
 behaviour (graze, alert, flee). Packed with `scripts/pack-model.mjs` (3 MB → ~345 KB, ~115 KB gzipped each). The
 procedural model shows while loading and stays behind `USE_MODELS`. To judge on a phone: look, frame rate, sizes.
+For the spike, animals let you come close: they look up at 8–15 m and flee at 4–5 m (were 20–70 and 11–42 m;
+×1.6–1.7 when you run).
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,

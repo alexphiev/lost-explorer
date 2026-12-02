@@ -40,15 +40,15 @@ const dark = (h: number) => h >= 21.5 || h < 5
 const WOODS = new Set(['beech', 'conifer', 'birch', 'edge'])
 const KINDS: Record<Kind, KindDef> = {
   // red deer: mostly at dawn and dusk, a few by day and at night
-  deer: { homes: new Set(['meadow', 'edge', 'birch', 'beech', 'alpine', 'riverside']), hours: (h) => (dawnDusk(h) ? 1 : dark(h) ? 0.3 : 0.25), group: [2, 4], spawn: [130, 260], drop: 340, alert: 70, flee: 42, run: 9, walk: 0.6, fleeDist: 160 },
+  deer: { homes: new Set(['meadow', 'edge', 'birch', 'beech', 'alpine', 'riverside']), hours: (h) => (dawnDusk(h) ? 1 : dark(h) ? 0.3 : 0.25), group: [2, 4], spawn: [130, 260], drop: 340, alert: 15, flee: 5, run: 9, walk: 0.6, fleeDist: 160 },
   // rabbits: by day in meadows and at forest edges; freeze, then dash
-  rabbit: { homes: new Set(['meadow', 'edge', 'alpine']), hours: (h) => (dawnDusk(h) ? 0.6 : dark(h) ? 0.05 : 1), group: [1, 2], spawn: [40, 95], drop: 160, alert: 22, flee: 11, run: 6, walk: 0.5, fleeDist: 40, hop: true },
+  rabbit: { homes: new Set(['meadow', 'edge', 'alpine']), hours: (h) => (dawnDusk(h) ? 0.6 : dark(h) ? 0.05 : 1), group: [1, 2], spawn: [40, 95], drop: 160, alert: 8, flee: 4, run: 6, walk: 0.5, fleeDist: 40, hop: true },
   // foxes: night, dawn and dusk; alone; slip away early
-  fox: { homes: new Set(['edge', 'meadow', 'birch', 'beech']), hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [1, 1], spawn: [55, 120], drop: 200, alert: 45, flee: 28, run: 7, walk: 0.9, fleeDist: 90 },
+  fox: { homes: new Set(['edge', 'meadow', 'birch', 'beech']), hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [1, 1], spawn: [55, 120], drop: 200, alert: 12, flee: 5, run: 7, walk: 0.9, fleeDist: 90 },
   // wild boars: a sow and piglets in the woods; hold their ground, then crash away
-  boar: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [2, 5], spawn: [60, 130], drop: 220, alert: 35, flee: 18, run: 6.5, walk: 0.5, fleeDist: 100 },
+  boar: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [2, 5], spawn: [60, 130], drop: 220, alert: 12, flee: 5, run: 6.5, walk: 0.5, fleeDist: 100 },
   // badgers: alone, slow, low to the ground, in the woods
-  badger: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.7 : 0.02), group: [1, 1], spawn: [40, 90], drop: 150, alert: 20, flee: 12, run: 3, walk: 0.35, fleeDist: 30 },
+  badger: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.7 : 0.02), group: [1, 1], spawn: [40, 90], drop: 150, alert: 8, flee: 4, run: 3, walk: 0.35, fleeDist: 30 },
 }
 /** how common each kind is, before the hour and the ground */
 const KIND_BASE: [Kind, number][] = [['deer', 1], ['rabbit', 1.2], ['fox', 0.6], ['boar', 0.5], ['badger', 0.4]]
