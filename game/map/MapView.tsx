@@ -10,7 +10,7 @@ import { CLUES, GOALS } from '@/game/core/goals'
 import { randomSeed } from '@/game/core/rng'
 import { formatDuration, loadStory, saveStory } from '@/game/state/save'
 import { ENDING, RADIO } from '@/game/core/story'
-import { renderEcology, renderMap } from './renderMap'
+import { drawMapLand, FOG_RES, getMapLayers, renderEcology, renderFog } from './renderMap'
 import { drawMarker, MARKER_NAME, type MarkerKind } from './markers'
 
 const MAX_ZOOM = 8
@@ -158,19 +158,23 @@ export default function MapView() {
     const canvas = canvasRef.current
     if (!canvas || !valley || !run) return
     const n = valley.map.segments + 1
-    if (!offRef.current) {
-      offRef.current = document.createElement('canvas')
-      offRef.current.width = n
-      offRef.current.height = n
-    }
+    // the overlay: the fog (FOG_RES px), or the debug ecotopes (one px per map cell)
+    const res = eco ? n : FOG_RES
+    if (!offRef.current) offRef.current = document.createElement('canvas')
     const off = offRef.current
-    // the land image only changes with the fog (the run) or the debug view, not on every pan / zoom step
+    if (off.width !== res) {
+      off.width = res
+      off.height = res
+      offFor.current = { run: null, eco: false }
+    }
+    // the small overlay image (the fog, or the debug ecotopes) only changes with the run or the debug view, not on
+    // every pan / zoom step; the land itself is built once per valley
     if (offFor.current.run !== run || offFor.current.eco !== eco) {
       offFor.current = { run, eco }
       const octx = off.getContext('2d')!
-      const img = octx.createImageData(n, n)
+      const img = octx.createImageData(res, res)
       if (eco) renderEcology(valley, img)
-      else renderMap(valley, run.fog, img)
+      else renderFog(valley, run.fog, img)
       octx.putImageData(img, 0, 0)
     }
 
@@ -190,7 +194,12 @@ export default function MapView() {
     const sz = (z: number) => (z - cz) * k + h / 2
     ctx.fillStyle = 'rgba(0,0,0,0.25)'
     ctx.fillRect(sx(-MAP_SIZE / 2) + 4, sz(-MAP_SIZE / 2) + 6, MAP_SIZE * k, MAP_SIZE * k)
-    ctx.drawImage(off, sx(-MAP_SIZE / 2), sz(-MAP_SIZE / 2), MAP_SIZE * k, MAP_SIZE * k)
+    if (eco) ctx.drawImage(off, sx(-MAP_SIZE / 2), sz(-MAP_SIZE / 2), MAP_SIZE * k, MAP_SIZE * k)
+    else {
+      // the land and its vector lines, then the fog over them (soft-edged: the overlay is smoothed when scaled)
+      drawMapLand(ctx, valley, getMapLayers(valley), k, cx, cz, w, h)
+      ctx.drawImage(off, sx(-MAP_SIZE / 2), sz(-MAP_SIZE / 2), MAP_SIZE * k, MAP_SIZE * k)
+    }
     const found: Hit[] = []
     const pin = (kind: MarkerKind, x: number, z: number, label: string, sub?: string, dir?: number) => {
       drawMarker(ctx, kind, sx(x), sz(z), dir)
@@ -216,12 +225,12 @@ export default function MapView() {
       ctx.lineCap = 'butt'
       ctx.lineJoin = 'round'
       ctx.strokeStyle = '#f4f1e8'
-      ctx.lineWidth = 4
+      ctx.lineWidth = 3.2
       ctx.setLineDash([])
       stretch()
       ctx.strokeStyle = '#c8202a'
-      ctx.lineWidth = 4
-      ctx.setLineDash([7, 7])
+      ctx.lineWidth = 3.2
+      ctx.setLineDash([6, 6])
       stretch()
       ctx.setLineDash([])
       ctx.lineCap = 'round'
