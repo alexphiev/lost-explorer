@@ -47,6 +47,8 @@ export default function SoundScape({ field, tile, active, getHour }: { field: He
   // ambience: nearest running water, wind by height, birds by day
   useEffect(() => {
     if (!active) return
+    // delayed calls (an owl's answer): cancelled when the scene pauses or goes
+    const later = new Set<number>()
     const id = window.setInterval(() => {
       const e = engine.current
       if (!e) return
@@ -76,10 +78,19 @@ export default function SoundScape({ field, tile, active, getHour }: { field: He
         const pan = Math.random() * 1.6 - 0.8
         const loud = 0.4 + Math.random() * 0.6
         e.hoot(pan, loud, false)
-        if (Math.random() < 0.4) window.setTimeout(() => engine.current?.hoot(-pan * 0.8, loud * 0.7, true), 3500 + Math.random() * 2500)
+        if (Math.random() < 0.4) {
+          const t = window.setTimeout(() => {
+            later.delete(t)
+            engine.current?.hoot(-pan * 0.8, loud * 0.7, true)
+          }, 3500 + Math.random() * 2500)
+          later.add(t)
+        }
       }
     }, 250)
-    return () => window.clearInterval(id)
+    return () => {
+      window.clearInterval(id)
+      for (const t of later) window.clearTimeout(t)
+    }
   }, [active, field, tile, getHour])
 
   // footsteps / strokes on each half gait cycle (Web Audio nodes are one-shot: a few tiny allocations per step)
