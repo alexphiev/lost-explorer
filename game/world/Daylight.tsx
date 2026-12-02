@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js'
-import { cameraPosition, dot, float, mix, mx_cell_noise_float, mx_worley_noise_float, positionWorld, smoothstep, step, vec3 } from 'three/tsl'
+import { cameraPosition, dot, float, mix, mx_cell_noise_float, mx_worley_noise_float, positionWorld, smoothstep, step, uniform, vec3 } from 'three/tsl'
 import { runStore } from '@/game/state/run'
 import { atmosphereFog } from '@/game/render/tsl/atmosphere'
 import { createSunState, sunState } from './sunState'
@@ -27,6 +27,9 @@ export const HAZE_COOL_COLOR = new THREE.Color('#b7c8d8')
 export const HAZE_WARM_COLOR = new THREE.Color('#f3cf9e')
 
 const state = createSunState()
+
+/** the sun's height in the sky (−0.2..1), for the stars */
+const SUN_UP = uniform(0)
 
 /** Hemisphere light, sun/moon directional light (shadow follows the player), sky and fog colours driven by the game hour. */
 export default function Daylight({ getHour }: { getHour: () => number }) {
@@ -64,9 +67,10 @@ export default function Daylight({ getHour }: { getHour: () => number }) {
     // well under the horizon, and only above it
     const dir = positionWorld.sub(cameraPosition).normalize()
     const cells = dir.mul(170)
-    const star = step(0.93, mx_cell_noise_float(cells)).mul(float(1).sub(smoothstep(0.04, 0.16, mx_worley_noise_float(cells))))
-    const sunY = (s.sunPosition as unknown as { y: ReturnType<typeof float> }).y
-    const night = float(1).sub(smoothstep(-0.18, -0.02, sunY))
+    // jitter 0.6: each star's centre stays ≥ 0.2 cell from its cell's faces, more than its radius, so the cell
+    // that decides whether it shines is always the one it sits in (no star sliced at a cell boundary)
+    const star = step(0.93, mx_cell_noise_float(cells)).mul(float(1).sub(smoothstep(0.04, 0.16, mx_worley_noise_float(cells, 0.6))))
+    const night = float(1).sub(smoothstep(-0.18, -0.02, SUN_UP))
     const bright = mx_cell_noise_float(cells.add(31.7)).mul(0.6).add(0.4)
     s.material.colorNode = day.add(vec3(star.mul(bright).mul(night).mul(smoothstep(0.02, 0.2, dir.y)).mul(0.9)))
     s.cloudDensity.value = 0.35
@@ -118,6 +122,7 @@ export default function Daylight({ getHour }: { getHour: () => number }) {
 
     // Sky: true sun, but keep it from sinking deep so the night sky stays a faint dark blue, not black
     sky.sunPosition.value.set(s.sunX, Math.max(s.sunY, -0.2), s.sunZ).normalize()
+    SUN_UP.value = sky.sunPosition.value.y
 
     SUN_DIR.set(s.dirX, s.dirY, s.dirZ)
     HAZE_COOL_COLOR.setRGB(s.hazeCoolR, s.hazeCoolG, s.hazeCoolB, SRGB)

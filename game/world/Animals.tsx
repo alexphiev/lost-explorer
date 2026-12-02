@@ -105,6 +105,8 @@ const EYE = (() => {
 const EYE_GEO = new THREE.SphereGeometry(0.022, 6, 4)
 const EYE_RANGE = 45
 const eyeAt = new THREE.Vector3()
+const eyeDir = new THREE.Vector3()
+const EYE_BEAM = Math.cos(0.5) // the torch's cone (Scene: angle 0.42 plus its soft edge)
 /** shows the eyes (a group of two spheres) when the torch is on at night and you are near, scaled for distance */
 function shine(eyes: THREE.Group | null, camera: THREE.Camera) {
   if (!eyes) return
@@ -113,10 +115,16 @@ function shine(eyes: THREE.Group | null, camera: THREE.Camera) {
     eyes.visible = false
     return
   }
+  eyes.updateWorldMatrix(true, false)
   eyes.getWorldPosition(eyeAt)
-  const d = eyeAt.distanceTo(camera.position)
-  eyes.visible = d < EYE_RANGE
-  eyes.scale.setScalar(Math.max(1, d / 10))
+  eyeAt.sub(camera.position)
+  const d = eyeAt.length()
+  // only inside the torch's beam (the camera looks where the torch points)
+  camera.getWorldDirection(eyeDir)
+  eyes.visible = d < EYE_RANGE && eyeAt.dot(eyeDir) > d * EYE_BEAM
+  // each eye grows with distance (not the pair: they must stay on the head)
+  const k = Math.max(1, d / 10)
+  for (const e of eyes.children) e.scale.setScalar(k)
 }
 function Eyes({ at, gap, ref }: { at: [number, number, number]; gap: number; ref: React.Ref<THREE.Group> }) {
   return (
@@ -158,7 +166,6 @@ function DeerModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   useFrame(({ camera }) => {
     const g = root.current
     if (!g) return
-    shine(eyes.current, camera)
     const y = heightAt(terrain, d.x, d.z)
     const running = d.state === 2
     const amp = running ? 0.85 : d.speed > 0.05 ? 0.35 : 0
@@ -173,6 +180,8 @@ function DeerModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
     g.rotation.x = running ? Math.sin(d.phase) * 0.12 : 0
     // the neck pitches forward and down to graze (+x tips +y toward the front), upright when alert
     if (neck.current) neck.current.rotation.x = -0.1 + 1.6 * (1 - d.head)
+    // after the body moved: the eyes are where the head is this frame
+    shine(eyes.current, camera)
   })
   return (
     <group ref={root}>
@@ -331,7 +340,6 @@ function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   useFrame(({ camera }) => {
     const g = root.current
     if (!g) return
-    shine(eyes.current, camera)
     const y = heightAt(terrain, d.x, d.z)
     const running = d.state === 2
     const moving = running || d.speed > 0.05
@@ -347,6 +355,7 @@ function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
     g.rotation.y = d.yaw
     g.scale.setScalar(d.scale)
     if (neck.current) neck.current.rotation.x = 0.9 * (1 - d.head)
+    shine(eyes.current, camera)
   })
   const part = ([size, pos, rot, c]: Part, i: number) => <mesh key={i} position={pos} rotation={rot} geometry={box(size)} material={paint(c)} castShadow={i === 0} />
   return (
@@ -417,6 +426,9 @@ function BirdModel({ b }: { b: Bird }) {
 
 // ---------------------------------------------------------------- a buzzard by day
 
+/** when the buzzard is up (its cry in the soundscape uses the same hours) */
+export const buzzardHours = (h: number) => h > 8 && h < 18.5
+
 const RAPTOR_BODY = new THREE.BoxGeometry(0.14, 0.1, 0.5)
 const RAPTOR_WING = new THREE.BoxGeometry(0.75, 0.02, 0.3)
 const RAPTOR_TAIL = new THREE.BoxGeometry(0.2, 0.02, 0.2)
@@ -433,8 +445,12 @@ function Buzzard({ terrain, getHour }: { terrain: Terrain; getHour: () => number
     const o = g.current
     if (!o) return
     const h = getHour()
-    o.visible = h > 8 && h < 18.5
-    if (!o.visible) return
+    o.visible = buzzardHours(h)
+    // gone for the night: tomorrow it starts again over wherever you are
+    if (!o.visible) {
+      s.current.set = false
+      return
+    }
     const dt = Math.min(rawDt, 0.05)
     const p = runStore.getState().playerPosition
     const c = s.current
@@ -450,7 +466,8 @@ function Buzzard({ terrain, getHour }: { terrain: Terrain; getHour: () => number
     const r = 48
     const x = c.cx + Math.cos(c.a) * r
     const z = c.cz + Math.sin(c.a) * r
-    o.position.set(x, heightAt(terrain, c.cx, c.cz) + 75 + Math.sin(c.a * 0.7) * 6, z)
+    // high over the ground under it (a ridge under the bird lifts it too)
+    o.position.set(x, Math.max(heightAt(terrain, x, z), heightAt(terrain, c.cx, c.cz)) + 75 + Math.sin(c.a * 0.7) * 6, z)
     // flying along the circle (tangent), banked toward its centre
     o.rotation.set(0, Math.atan2(-Math.sin(c.a), Math.cos(c.a)), 0.35)
   })

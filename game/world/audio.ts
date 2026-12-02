@@ -73,7 +73,11 @@ export function createSoundEngine(muted: boolean): SoundEngine {
     trillLfo.frequency.value = 2.4
     const trillDepth = ctx.createGain()
     trillDepth.gain.value = 0.5
-    trillLfo.connect(trillDepth).connect(trill.gain)
+    // smoothed, so the square doesn't click on and off
+    const soften = ctx.createBiquadFilter()
+    soften.type = 'lowpass'
+    soften.frequency.value = 40
+    trillLfo.connect(soften).connect(trillDepth).connect(trill.gain)
     const level = ctx.createGain()
     level.gain.value = 0
     const p = ctx.createStereoPanner()

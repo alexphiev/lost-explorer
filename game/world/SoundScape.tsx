@@ -6,6 +6,7 @@ import { heightAt } from '@/game/core/terrain'
 import { runStore } from '@/game/state/run'
 import { useSettings } from '@/game/state/settings'
 import { createSoundEngine, type SoundEngine } from './audio'
+import { buzzardHours } from './Animals'
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
@@ -77,10 +78,10 @@ export default function SoundScape({ field, tile, active, getHour }: { field: He
       const evening = hour >= 19.5 || hour < 5
       const rise = hour >= 19.5 ? Math.min(1, hour - 19.5) : Math.min(1, 5 - hour)
       e.setCrickets(evening ? rise * (1 - rel) * (1 - river * 0.8) : 0)
-      if (evening && stream + river > 0.15 && Math.random() < 0.05 * (stream + river)) e.croak(Math.random() * 1.4 - 0.7, 0.5 + Math.random() * 0.5)
+      if (evening && stream + river > 0.15 && Math.random() < 0.05 * (stream + river)) e.croak(Math.random() * 1.4 - 0.7, (0.5 + Math.random() * 0.5) * Math.min(1, stream + river))
       // by day: a woodpecker now and then (~ every 2 min), a buzzard's cry (~ every 3 min; one circles, see Animals)
       if (day > 0.5 && Math.random() < 0.002) e.drum(Math.random() * 1.6 - 0.8, 0.4 + Math.random() * 0.6)
-      if (day > 0.5 && Math.random() < 0.0014) e.mew(Math.random() * 1.2 - 0.6, 0.5 + Math.random() * 0.4)
+      if (buzzardHours(hour) && Math.random() < 0.0014) e.mew(Math.random() * 1.2 - 0.6, 0.5 + Math.random() * 0.4)
       // night (21:30–05:00): a tawny owl about every half minute, quieter over a river; a second one answers
       const night = hour >= 21.5 || hour < 5
       if (night && Math.random() < 0.008 * (1 - river * 0.6)) {
