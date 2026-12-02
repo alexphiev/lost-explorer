@@ -54,6 +54,7 @@ Code hygiene
 - Quality tier: halve decor counts / radius, cheaper surface noise (1 octave) and no bloom on weak GPUs and phones.
 - Optional CC0 model packs (e.g. Kenney Nature Kit, Quaternius) for hero props if the procedural ones feel too simple; keep total download small. (Spike started 2026-12-02 with the deer and the fox.)
 - Nature pack (Quaternius Stylized Nature): grass (Grass_Large + Grass.png) and flower clumps (Flowers.png) not tried yet; maples (red leaves) for autumn; LOD from a decimated copy if the near models are too heavy.
+- Explorer model: drive the Adventurer's bones with the procedural climb / swim / fall poses (one model throughout), or a Universal Base Character to use the Universal Animation Library (swim, jump, torch idle, sit).
 - Downloaded deer: every deer has antlers (the model is a stag); hinds need an antlerless variant (hide the antler part in Blender, or a Doe model).
 - If the downloaded animals pass on phones: boar, rabbit, badger, then a tree/rock set (instanced, <500 tris each), then the explorer (Mixamo-compatible base character).
 - Decor around the player is fixed at scene entry; re-centre it if the player walks far (>200 m).
