@@ -492,6 +492,11 @@ export default function Animals({
   useEffect(() => {
     treesRef.current = trees
   }, [trees])
+  // the hour, read by the spawner without restarting its interval when the callback changes
+  const hourRef = useRef(getHour)
+  useEffect(() => {
+    hourRef.current = getHour
+  }, [getHour])
   // wet = standing water over the ground (the same test for spawning and for moving)
   const wet = (x: number, z: number) => waterAt(x, z) > heightAt(terrain, x, z) + 0.1
   const [herds, setHerds] = useState<Herd[]>([])
@@ -524,10 +529,11 @@ export default function Animals({
       // a group goes once all of it is far (fleeing animals spread out)
       let list = herdsRef.current.filter((h) => h.deer.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < KINDS[c.kind].drop))
       if (list.length < MAX_GROUPS && rnd() < 0.5) {
-        const hour = getHour()
+        const hour = hourRef.current()
         const weights = KIND_BASE.map(([k, w]) => [k, w * KINDS[k].hours(hour) * (k === 'deer' && list.filter((h) => h.deer[0].kind === 'deer').length >= 2 ? 0 : 1)] as const)
         let pick = rnd() * weights.reduce((a, [, w]) => a + w, 0)
-        const kind = (weights.find(([, w]) => (pick -= w) < 0) ?? weights[0])[0]
+        // (rounding can leave `pick` ≥ 0 at the end: fall back to the last kind that is allowed, never a capped one)
+        const kind = (weights.find(([, w]) => (pick -= w) < 0) ?? [...weights].reverse().find(([, w]) => w > 0) ?? weights[0])[0]
         const def = KINDS[kind]
         for (let t = 0; t < 12; t++) {
           const a = rnd() * Math.PI * 2
@@ -565,7 +571,7 @@ export default function Animals({
     }, 3000)
     return () => window.clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [terrain, grid, waterAt, rnd, active, getHour])
+  }, [terrain, grid, waterAt, rnd, active])
 
   // birds burst out of a tree crown near you when you pass (more likely when you move fast)
   useEffect(() => {
