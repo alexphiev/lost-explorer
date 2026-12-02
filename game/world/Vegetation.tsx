@@ -4,6 +4,7 @@ import { runStore } from '@/game/state/run'
 import { useRapier } from '@react-three/rapier'
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { useNatureModels } from './NatureModels'
 import type { Instance, Vegetation as VegetationData } from '@/game/core/placement'
 import { plantMaterial, shrubMaterial, windMaterial } from '@/game/render/tsl/wind'
 import { makeSpecies } from './species'
@@ -116,7 +117,9 @@ interface LayerProps {
   geo: THREE.BufferGeometry
   /** cheap mesh for far chunks (null: not drawn far) */
   far: THREE.BufferGeometry | null
-  mat: THREE.Material
+  mat: THREE.Material | THREE.Material[]
+  /** material of the far tier when it differs (downloaded near model, procedural far one) */
+  farMat?: THREE.Material
   colorOf: (it: Instance, out: THREE.Color) => void
   squash?: (it: Instance) => number
   sink?: number
@@ -125,7 +128,7 @@ interface LayerProps {
   origins?: boolean
 }
 
-function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow, origins }: Omit<LayerProps, 'far'>) {
+function ChunkMesh({ items, geo, mat, colorOf, squash, sink, shadow, origins }: Omit<LayerProps, 'far' | 'farMat'>) {
   const ref = useRef<THREE.InstancedMesh>(null)
   const g = useOrigins(geo, items, sink ?? 0, !!origins)
   useLayoutEffect(() => fill(ref.current, items, colorOf, squash, sink), [items, colorOf, squash, sink, g])
@@ -143,6 +146,7 @@ export function useOrigins(geo: THREE.BufferGeometry, items: Instance[], sink: n
     const w = new THREE.BufferGeometry()
     for (const [name, a] of Object.entries(geo.attributes)) w.setAttribute(name, a)
     w.setIndex(geo.index)
+    for (const gr of geo.groups) w.addGroup(gr.start, gr.count, gr.materialIndex)
     const o = new Float32Array(items.length * 4)
     items.forEach((it, i) => o.set([it.x, it.y - sink * it.scale, it.z, it.scale], i * 4))
     w.setAttribute('origin', new THREE.InstancedBufferAttribute(o, 4))
@@ -152,7 +156,7 @@ export function useOrigins(geo: THREE.BufferGeometry, items: Instance[], sink: n
 }
 
 /** One vegetation layer split into chunks with distance tiers. */
-function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true, origins }: LayerProps) {
+function Layer({ items, geo, far, mat, farMat, colorOf, squash, sink = 0, shadow = true, origins }: LayerProps) {
   const chunks = useMemo(() => {
     const m = new Map<string, { cx: number; cz: number; items: Instance[] }>()
     for (const it of items) {
@@ -172,7 +176,7 @@ function Layer({ items, geo, far, mat, colorOf, squash, sink = 0, shadow = true,
         const t = tiers[i] ?? 2
         if (t === 2 || (t === 1 && !far)) return null
         const g = t === 0 ? geo : far!
-        return <ChunkMesh key={`${c.cx}:${c.cz}:${t}`} items={c.items} geo={g} mat={mat} colorOf={colorOf} squash={squash} sink={sink} shadow={shadow && t === 0} origins={origins} />
+        return <ChunkMesh key={`${c.cx}:${c.cz}:${t}:${g.uuid}`} items={c.items} geo={g} mat={t === 0 ? mat : (farMat ?? mat)} colorOf={colorOf} squash={squash} sink={sink} shadow={shadow && t === 0} origins={origins} />
       })}
     </>
   )
@@ -275,6 +279,8 @@ const leafColor = (it: Instance, c: THREE.Color) => tintMul(c, 0.86 + it.tint * 
 const grassColor = (it: Instance, c: THREE.Color) => c.copy(DRY).lerp(LUSH, it.tint)
 const flowerColor = (it: Instance, c: THREE.Color) => c.set(FLOWERS[Math.floor(it.tint * FLOWERS.length)])
 const rockColor = (it: Instance, c: THREE.Color) => c.setHSL(0.08 + it.tint * 0.05, 0.07, 0.33 + it.tint * 0.14)
+// textured downloaded models: only a little brightness and warmth (the texture has the colour)
+const texColor = (it: Instance, c: THREE.Color) => tintMul(c, 0.85 + it.tint * 0.3, it.tint - 0.5)
 const bushColor = (it: Instance, c: THREE.Color) => tintMul(c, 0.8 + it.tint * 0.3, it.tint - 0.5)
 
 const FLOWERS = ['#f4f1e6', '#f1d65a', '#a98fd6', '#d9473a', '#f3b6c8']
@@ -318,25 +324,27 @@ export default function Vegetation({ data, near }: { data: VegetationData; near?
     [],
   )
   useDisposeOnUnmount(geos, mats)
+  // perf spike: downloaded models for the near tier once loaded (NatureModels.ts)
+  const nature = useNatureModels(species, geos.bush)
   return (
     <>
       <VegetationColliders data={data} near={near} />
       {bySp.conifers.map((items, k) => (
-        <Layer key={`c${k}`} items={items} geo={species.conifers[k].near} far={species.conifers[k].far} mat={mats.conifer} colorOf={leafColor} sink={TREE_SINK} />
+        <Layer key={`c${k}`} items={items} geo={nature?.conifers[k]?.geo ?? species.conifers[k].near} far={species.conifers[k].far} mat={nature?.conifers[k]?.mat ?? mats.conifer} farMat={mats.conifer} colorOf={nature?.conifers[k] ? texColor : leafColor} sink={TREE_SINK} />
       ))}
       {bySp.broadleaves.map((items, k) => (
-        <Layer key={`b${k}`} items={items} geo={species.broadleaves[k].near} far={species.broadleaves[k].far} mat={mats.broadleaf} colorOf={leafColor} sink={TREE_SINK} />
+        <Layer key={`b${k}`} items={items} geo={nature?.broadleaves[k]?.geo ?? species.broadleaves[k].near} far={species.broadleaves[k].far} mat={nature?.broadleaves[k]?.mat ?? mats.broadleaf} farMat={mats.broadleaf} colorOf={nature?.broadleaves[k] ? texColor : leafColor} sink={TREE_SINK} />
       ))}
       {bySp.shrubs.map((items, k) => (
-        <Layer key={`s${k}`} items={items} geo={species.shrubs[k].near} far={species.shrubs[k].far} mat={mats.shrubs} colorOf={leafColor} origins />
+        <Layer key={`s${k}`} items={items} geo={nature?.shrubs[k]?.geo ?? species.shrubs[k].near} far={species.shrubs[k].far} mat={nature?.shrubs[k]?.mat ?? mats.shrubs} farMat={mats.shrubs} colorOf={nature?.shrubs[k] ? texColor : leafColor} origins />
       ))}
       <Layer items={data.grass} geo={geos.grass} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />
       {data.reeds && <Layer items={data.reeds} geo={geos.reed} far={null} mat={mats.grass} colorOf={grassColor} shadow={false} />}
       <Layer items={data.flowers} geo={geos.flower} far={null} mat={mats.flower} colorOf={flowerColor} shadow={false} />
       {bySp.rocks.map((items, k) => (
-        <Layer key={`r${k}`} items={items} geo={species.rocks[k].near} far={species.rocks[k].far} mat={mats.rock} colorOf={rockColor} squash={k === 0 ? rockSquash : undefined} sink={ROCK_SINK} shadow={k !== 2} />
+        <Layer key={`r${k}`} items={items} geo={nature?.rocks[k]?.geo ?? species.rocks[k].near} far={species.rocks[k].far} mat={nature?.rocks[k]?.mat ?? mats.rock} farMat={mats.rock} colorOf={nature?.rocks[k] ? texColor : rockColor} squash={k === 0 ? rockSquash : undefined} sink={ROCK_SINK} shadow={k !== 2} />
       ))}
-      <Layer items={data.bushes} geo={geos.bush} far={geos.bushFar} mat={mats.bush} colorOf={bushColor} sink={0.15} origins />
+      <Layer items={data.bushes} geo={nature?.bush?.geo ?? geos.bush} far={geos.bushFar} mat={nature?.bush?.mat ?? mats.bush} farMat={mats.bush} colorOf={nature?.bush ? texColor : bushColor} sink={0.15} origins />
     </>
   )
 }
