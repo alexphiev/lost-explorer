@@ -230,6 +230,28 @@ export default function MapView() {
     // landmarks you have seen
     for (const l of valley.landmarks) if (fogAt(valley.map, run.fog, l.x, l.z) !== FOG_UNSEEN) pin(l.kind, l.x, l.z, l.label)
 
+    // the search area from the missing-person notice, once you have read it: pencilled over the map (also over what
+    // you have not explored), a zone to search and not a pin
+    const noticeAt = valley.clues.findIndex((c) => c.kind === 'notice')
+    if (valley.searchArea && noticeAt >= 0 && run.found?.includes(noticeAt)) {
+      const a = valley.searchArea
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(sx(a.x), sz(a.z), a.r * k, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(154, 59, 30, 0.12)'
+      ctx.fill()
+      ctx.strokeStyle = '#9a3b1e'
+      ctx.lineWidth = 2.2
+      ctx.setLineDash([9, 6])
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.fillStyle = '#9a3b1e'
+      ctx.font = 'italic bold 13px Georgia, serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('Search area', sx(a.x), sz(a.z) - a.r * k - 8)
+      ctx.restore()
+    }
+
     // the GR between the posts you have found: from one found post to the next one you found (even if one in
     // between was missed), so only what you have actually followed shows. White and red dashes like its paint
     if (valley.trail && trailAt.length) {

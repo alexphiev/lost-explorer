@@ -57,8 +57,9 @@ the trail). Both players end at the same table; one knows he is missing before r
 it from the note itself.
 
 **No compass in level 1, so nothing says "north":** the journal and the cards say what you see, never a bearing.
-The arrow on a post, a line of prints and a text on a board are the only directions. The notice's way to the
-house is still to settle (see `docs/progress.md`).
+The arrow on a post, a line of prints and a text on a board are the only directions. The notice has a **search area**: reading
+it draws a dashed zone about 200 m round on the map (the house lies inside it, off its centre), so the map, and its
+cone showing where you face, is how you find your way there. The player who followed his prints already knows.
 
 **Reading:** a clue with a text on it (the notice, the initials carved on a post) shows a card at the bottom of the
 screen when you stand within 2 m: what it is, apart, and the text whole on a paper, to read yourself.

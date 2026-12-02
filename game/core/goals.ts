@@ -133,9 +133,9 @@ export const CLUES: Record<ClueKind, ClueDef> = {
   waymark: { name: 'GR trail post', text: 'A trail post with the red and white mark of the GR. Its arrow points {dir}.', blind: 'A trail post with the red and white mark of the GR. Its arrow shows the way on.', far: false },
   notice: {
     name: 'Trail closed',
-    text: 'A barrier across the GR, and a board with a missing-person notice pinned to it. The face in the photo is your brother’s.',
-    blind: 'A barrier across the GR, and a board with a missing-person notice pinned to it. The face in the photo is your brother’s.',
-    written: ['MISSING', 'Last seen on this trail,', 'heading for the old farm house,', 'off the path.', '', 'The GR is closed', 'while the search goes on.'],
+    text: 'A barrier across the GR, and a board with a missing-person notice pinned to it. The face in the photo is your brother’s. You copy the search area onto your map.',
+    blind: 'A barrier across the GR, and a board with a missing-person notice pinned to it. The face in the photo is your brother’s. You copy the search area onto your map.',
+    written: ['MISSING', 'Last seen on this trail,', 'heading for the old farm house,', 'off the path.', '', 'Search area:', 'see the map.', '', 'The GR is closed', 'while the search goes on.'],
     far: false,
   },
   backtrack: {

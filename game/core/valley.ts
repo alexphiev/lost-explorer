@@ -34,6 +34,9 @@ export interface Valley {
   bezel?: number
   /** level 1: the ruin where he slept, a little off the GR (his stove, and the fire steel: a side quest) */
   ruin?: Point
+  /** level 1: the search area marked on the missing-person notice; reading the notice draws it on the map. The house
+   *  lies inside it, off its centre (a zone to search, not a pin) */
+  searchArea?: { x: number; z: number; r: number }
   /** a fire needs the fire steel (campaign levels: found in level 1, carried over) */
   fireSteel: boolean
   /** journal line on arrival, instead of the goal's own */
@@ -269,6 +272,14 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
     }
   }
   const ruin = trail && spec.goal === 'house' ? placeRuin(site, seed, trail) : undefined
+  // the search area on the notice: 200 m round, its centre 40–90 m from the house
+  let searchArea: Valley['searchArea']
+  if (trail && goal.kind === 'house' && clues.some((c) => c.kind === 'notice')) {
+    const r = makeRng(seed, 'search')
+    const a = r() * Math.PI * 2
+    const off = 40 + r() * 50
+    searchArea = { x: goal.x + Math.cos(a) * off, z: goal.z + Math.sin(a) * off, r: 200 }
+  }
   // campaign levels: a fire needs the fire steel (level 1's ruin, carried over); free valleys don't
   const fireSteel = spec !== DEFAULT_SPEC
   // the level tells its clues as his traces
@@ -292,7 +303,7 @@ export function generateValley(seed: string, spec: LevelSpec = DEFAULT_SPEC): Va
   // the bezel only if the goal really was chosen on a bearing (else no bearing at all)
   const bezel = onBearing ? Math.round(bearingOf(goal.x, goal.z)) % 360 : undefined
   const intro = spec.intro?.replaceAll('{bezel}', String(bezel ?? ''))
-  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, fireSteel, found: spec.found, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
+  return { seed, field, map, start, village: { x: goal.x, z: goal.z }, goal, clues, trail, intro, bezel, time: spec.time ?? DEFAULT_TIME, compass: spec.compass !== false, ruin, searchArea, fireSteel, found: spec.found, ecology: createEcology(seed, field), landmarks: findLandmarks(field, map) }
 }
 
 /**

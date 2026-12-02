@@ -164,8 +164,9 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
 Level 1 feedback #2 (PR open): the cut post moved far from the start and past the trail's closest approach; a line of
 his prints every ~45 m to the house; the closure is for the search (no rockfall); cards at the bottom of the screen
 with the text on the clue shown whole; the GR on the map between found posts; the map cone shows the body's facing;
-letting go of a climb with Space holds even with the arrows pressed. **Open question:** how a player who reaches the
-closure finds the house without a compass (see the PR).
+letting go of a climb with Space holds even with the arrows pressed. Reading the closure's notice draws the
+search area (a 200 m zone around the house, off its centre) on the map: how a player who reaches the closure finds
+the house without a compass.
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,
