@@ -1,15 +1,20 @@
 'use client'
 
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { BufferAttribute, BufferGeometry, DoubleSide, MeshStandardNodeMaterial, RingGeometry, Vector2, Vector3 } from 'three/webgpu'
+import { BufferAttribute, BufferGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, MeshBasicMaterial, MeshStandardNodeMaterial, Object3D, RingGeometry, Vector2, Vector3, Vector4 } from 'three/webgpu'
 import {
   attribute,
+  cameraViewMatrix,
   color,
   cos,
   dot,
   exp,
   float,
+  Fn,
+  fract,
+  Loop,
+  max,
   mix,
   mx_noise_float,
   normalView,
@@ -18,10 +23,13 @@ import {
   positionGeometry,
   positionLocal,
   positionViewDirection,
+  reflect,
   sin,
   smoothstep,
+  step,
   time,
   uniform,
+  uniformArray,
   vec2,
   vec3,
   vec4,
@@ -31,6 +39,7 @@ import type { Terrain } from '@/game/core/terrain'
 import { heightAt } from '@/game/core/terrain'
 import { RIBBON_MARGIN } from '@/game/core/rivers'
 import { runStore } from '@/game/state/run'
+import { HAZE_COOL_COLOR, SUN_DIR } from './Daylight'
 
 export function waterLevelAt(field: HeightField, tile: Terrain, localX: number, localZ: number): number {
   return field.water(localX + tile.centerX, localZ + tile.centerZ)
@@ -45,9 +54,58 @@ const wakeDir = uniform(new Vector2(0, 1))
 const wakeSpeed = uniform(0)
 
 /**
- * Still water (lakes, ponds) or, with `flowing`, streams: deep blue, rolling waves, ripples that drift with the current,
- * foam where it runs fast, and a V-shaped wake behind the player when they wade or swim.
- * `up` = the local axis that points up (lakes are discs lying in their XY plane).
+ * Rings left on the water (steps while wading, swim strokes, falling in, standing still): each [x, z, start time,
+ * strength], in a fixed ring buffer. They stay where they were made and spread and fade on their own, so you leave a
+ * trail. `rippleNow` is the water's own clock (the one the starts are written with).
+ */
+const RIPPLES = 16
+const RIPPLE_SPEED = 1.4 // m/s the ring front spreads
+const RIPPLE_LIFE = 2.8 // s
+const rippleList = Array.from({ length: RIPPLES }, () => new Vector4(0, 0, -100, 0))
+const ripples = uniformArray(rippleList, 'vec4')
+type V4 = ReturnType<typeof vec4>
+const rippleNow = uniform(0)
+
+/** splash droplets */
+const DROPS = 18
+const DROP_GEO = new IcosahedronGeometry(0.035, 0)
+const DROP_MAT = new MeshBasicMaterial({ color: '#e8f5fb' })
+const DUMMY = new Object3D()
+
+/** the sun (Daylight) and the sky colour the water reflects at grazing angles */
+const sunDir = uniform(SUN_DIR)
+const skyTint = uniform(HAZE_COOL_COLOR)
+
+/** the type of a world xz node (as the materials build it) */
+const worldXZ = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xz
+
+/** Height and slope (x, z) of all the live rings at a world point (xz). */
+const rippleField = Fn(([pos]: [typeof worldXZ]) => {
+  const h = float(0).toVar()
+  const gx = float(0).toVar()
+  const gz = float(0).toVar()
+  Loop(RIPPLES, ({ i }) => {
+    const r = ripples.element(i) as unknown as V4
+    const age = rippleNow.sub(r.z)
+    const live = step(0, age).mul(float(1).sub(smoothstep(RIPPLE_LIFE * 0.4, RIPPLE_LIFE, age)))
+    const off = pos.sub(r.xy)
+    const d = off.length().add(0.001)
+    const x = d.sub(age.mul(RIPPLE_SPEED))
+    // a band of 2–3 wavelets at the front, weaker as it spreads
+    const env = exp(x.mul(x).mul(-2.5)).mul(live).mul(r.w).div(age.mul(RIPPLE_SPEED).mul(0.7).add(1))
+    h.addAssign(sin(x.mul(8)).mul(env))
+    const dw = cos(x.mul(8)).mul(env)
+    gx.addAssign(off.x.div(d).mul(dw))
+    gz.addAssign(off.y.div(d).mul(dw))
+  })
+  return vec3(h, gx, gz)
+})
+
+/**
+ * Still water (lakes, ponds) or, with `flowing`, streams: deep blue, rolling waves, ripples that run with the current
+ * (two-phase flow: the pattern is advected along the flow twice, half a cycle apart, and cross-faded, so it never
+ * stretches), foam streaks where it runs fast, the sky's colour at grazing angles, sun glints, the player's wake and
+ * the rings they leave. `up` = the local axis that points up (lakes are discs lying in their XY plane).
  */
 function makeWaterMaterial(flowing: boolean, up: 'y' | 'z') {
   const m = new MeshStandardNodeMaterial()
@@ -61,15 +119,24 @@ function makeWaterMaterial(flowing: boolean, up: 'y' | 'z') {
   const current = flowing ? attribute('flow', 'vec2') : null
   // world position of the undisplaced vertex (positionWorld would loop back through positionNode)
   const world = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xz
-  // ripples ride the current
-  const p = current ? world.sub(current.mul(t)) : world
   const speed = current ? current.length() : float(0)
 
+  // two-phase flow: q0 and q1 are the point carried back along the current by phase × PERIOD; each phase resets in
+  // turn while its weight is zero. A per-place phase offset keeps the river from pulsing all at once
+  const PERIOD = 3
+  const ph0 = current ? fract(t.div(PERIOD).add(mx_noise_float(world.mul(0.04)).mul(0.5))) : float(0)
+  const ph1 = fract(ph0.add(0.5))
+  const w1 = current ? ph0.mul(2).sub(1).abs() : float(0) // weight of layer 1: 1 when layer 0 resets
+  const q0 = current ? world.sub(current.mul(ph0.mul(PERIOD))) : world
+  const q1 = current ? world.sub(current.mul(ph1.mul(PERIOD))).add(vec2(17.3, 9.1)) : world
+
   // rolling waves: two crossing swells + noise, choppier on running water
-  const swell = sin(p.x.mul(0.22).add(p.y.mul(0.13)).add(t.mul(1.1)))
-    .mul(0.5)
-    .add(sin(p.y.mul(0.31).sub(p.x.mul(0.07)).sub(t.mul(1.4))).mul(0.35))
-    .add(mx_noise_float(vec3(p.x.mul(0.18), p.y.mul(0.18), t.mul(0.35))).mul(0.4))
+  const swellAt = (q: typeof world) =>
+    sin(q.x.mul(0.22).add(q.y.mul(0.13)).add(t.mul(1.1)))
+      .mul(0.5)
+      .add(sin(q.y.mul(0.31).sub(q.x.mul(0.07)).sub(t.mul(1.4))).mul(0.35))
+      .add(mx_noise_float(vec3(q.x.mul(0.18), q.y.mul(0.18), t.mul(0.35))).mul(0.4))
+  const swell = current ? mix(swellAt(q0), swellAt(q1), w1) : swellAt(world)
   const amp = speed.mul(0.05).add(0.06)
 
   // the player's wake. Moving: a V trailing behind (two arms at ~20°, like any swimmer or boat) with small
@@ -87,38 +154,58 @@ function makeWaterMaterial(flowing: boolean, up: 'y' | 'z') {
   m.positionNode = up === 'y' ? positionLocal.add(vec3(0, height, 0)) : positionLocal.add(vec3(0, 0, height))
 
   // slopes of the waves for lighting
-  const gx = cos(p.x.mul(0.22).add(p.y.mul(0.13)).add(t.mul(1.1))).mul(0.11).add(sin(p.y.mul(0.9).add(p.x.mul(0.4)).sub(t.mul(1.3))).mul(0.25))
-  const gz = cos(p.y.mul(0.31).sub(p.x.mul(0.07)).sub(t.mul(1.4))).mul(0.11).add(sin(p.x.mul(1.1).sub(p.y.mul(0.5)).add(t.mul(1.1))).mul(0.25))
-  const tilt = vec2(gx, gz)
+  const slopeAt = (q: typeof world) =>
+    vec2(
+      cos(q.x.mul(0.22).add(q.y.mul(0.13)).add(t.mul(1.1))).mul(0.11).add(sin(q.y.mul(0.9).add(q.x.mul(0.4)).sub(t.mul(1.3))).mul(0.25)),
+      cos(q.y.mul(0.31).sub(q.x.mul(0.07)).sub(t.mul(1.4))).mul(0.11).add(sin(q.x.mul(1.1).sub(q.y.mul(0.5)).add(t.mul(1.1))).mul(0.25)),
+    )
+  const waves = current ? mix(slopeAt(q0), slopeAt(q1), w1) : slopeAt(world)
+  // the rings left behind (fragment only: they are finer than the mesh)
+  const rings = rippleField(world)
+  const tilt = waves
     .mul(speed.mul(0.25).add(0.35))
     .add(off.div(d).mul(cos(d.mul(5).sub(t.mul(4))).mul(smoothstep(2.5, 0.4, d)).mul(wakeStrength).mul(0.25)))
     .add(wakeDir.mul(cos(along.mul(3.5).sub(t.mul(6))).mul(inside).mul(trail).mul(0.35)))
+    .add(rings.yz.mul(0.9))
   m.normalNode = normalize(normalView.add(vec3(tilt.x, 0, tilt.y).mul(0.35)))
 
-  // colour by depth: turquoise in the shallows, clear blue deeper; sky-tinted at grazing angles, light crests.
+  // colour by depth: turquoise in the shallows, clear blue deeper; the sky's colour at grazing angles, light crests.
   // Lit partly by itself (emissive): without an environment map a PBR surface goes near black in the shade.
   const depth = attribute('depth', 'float')
   const fres = float(1).sub(dot(normalView, positionViewDirection).abs()).clamp(0, 1)
   const deepness = smoothstep(0.15, 2.5, depth)
   const body = mix(color(0x5cc0cf), color(0x1f6fa8), deepness)
-  let col = mix(body, color(0xb4dcf0), fres.pow(2.5).mul(0.6))
+  let col = mix(body, color(0xb4dcf0), fres.pow(2.5).mul(0.45))
+  col = mix(col, skyTint, fres.pow(3).mul(0.35))
   col = mix(col, color(0x8fd0e6), smoothstep(0.5, 1, swell).mul(0.3))
-  // the wake: faint white on the V arms, a little foam where the body breaks the surface
+  // the wake: faint white on the V arms, a little foam where the body breaks the surface, and on the rings' crests
   const churn = smoothstep(0.8, 0.3, d).mul(wakeStrength).mul(wakeSpeed.mul(0.6).add(0.4))
-  col = mix(col, color(0xeef7fa), arm.mul(0.3).add(churn.mul(0.35)).clamp(0, 1))
+  const ringFoam = smoothstep(0.25, 0.6, rings.x)
+  col = mix(col, color(0xeef7fa), arm.mul(0.3).add(churn.mul(0.35)).add(ringFoam.mul(0.4)).clamp(0, 1))
   // soft shoreline: fade out where the water gets thin instead of a jagged cut by the terrain
   const shore = smoothstep(0.02, 0.4, depth)
   let alpha = mix(float(0.82), float(0.95), deepness).add(fres.mul(0.05))
   if (current) {
-    // white water where the stream runs fast (riffles, rapids)
-    const n = mx_noise_float(vec3(p.x.mul(0.45), p.y.mul(0.45), t.mul(0.6)))
-    const foam = smoothstep(0.15, 0.55, n).mul(speed.sub(0.55).clamp(0, 1))
-    col = mix(col, color(0xeef5f4), foam.mul(0.7))
+    // white water where the stream runs fast: streaks drawn out along the current (the noise is squashed across it)
+    const dir = current.div(speed.add(0.001))
+    const foamAt = (q: typeof world) => {
+      const a = dot(q, dir)
+      const b = q.x.mul(dir.y).sub(q.y.mul(dir.x))
+      return mx_noise_float(vec3(a.mul(0.25), b.mul(0.9), t.mul(0.5)))
+    }
+    const n = mix(foamAt(q0), foamAt(q1), w1)
+    const foam = smoothstep(0.15, 0.55, n).mul(speed.sub(0.5).clamp(0, 1))
+    col = mix(col, color(0xeef5f4), foam.mul(0.75))
     alpha = alpha.add(foam.mul(0.1))
   }
+  // the sun on the water: sharp glints that twinkle on the moving surface, by day
+  const sunView = cameraViewMatrix.mul(vec4(sunDir, 0)).xyz.normalize()
+  const mirror = reflect(positionViewDirection.negate(), normalView)
+  const sparkle = smoothstep(0.55, 0.85, mx_noise_float(vec3(world.x.mul(2.5), world.y.mul(2.5), t.mul(1.5))))
+  const glint = max(dot(mirror, sunView), 0).pow(220).mul(sparkle.mul(0.7).add(0.3)).mul(smoothstep(0.0, 0.12, sunDir.y))
   m.colorNode = col
-  m.emissiveNode = col.mul(0.35)
-  m.opacityNode = alpha.add(arm.mul(0.05)).mul(shore).clamp(0, 1)
+  m.emissiveNode = col.mul(0.35).add(vec3(1, 0.95, 0.85).mul(glint.mul(2.5)))
+  m.opacityNode = alpha.add(arm.mul(0.05)).add(ringFoam.mul(0.05)).add(glint).mul(shore).clamp(0, 1)
   return m
 }
 
@@ -193,7 +280,44 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
   )
   useEffect(() => () => lakes.forEach((k) => k.geo.dispose()), [lakes])
   const streams = useMemo(() => buildStreams(field, tile), [field, tile])
-  const last = useMemo(() => ({ x: 0, z: 0, stir: 0, speed: 0, dx: 0, dz: 1 }), [])
+  const last = useMemo(() => ({ x: 0, z: 0, y: 0, stir: 0, speed: 0, dx: 0, dz: 1, phase: 0, inWater: false, clock: 0, idle: 0, next: 0 }), [])
+  // a ring on the water at (x, z): written over the oldest one
+  const ring = useCallback(
+    (x: number, z: number, strength: number) => {
+      rippleList[last.next].set(x, z, last.clock, strength)
+      last.next = (last.next + 1) % RIPPLES
+    },
+    [last],
+  )
+  // splash droplets: one instanced mesh, a short ballistic flight each
+  const drops = useMemo(() => {
+    const mesh = new InstancedMesh(DROP_GEO, DROP_MAT, DROPS)
+    mesh.frustumCulled = false
+    mesh.count = DROPS
+    const state = Array.from({ length: DROPS }, () => ({ x: 0, y: -1000, z: 0, vx: 0, vy: 0, vz: 0, life: 0 }))
+    return { mesh, state }
+  }, [])
+  useEffect(() => () => drops.mesh.dispose(), [drops])
+  const splash = useCallback(
+    (x: number, y: number, z: number, strength: number) => {
+      const n = Math.round(DROPS * Math.min(1, strength))
+      for (let k = 0, used = 0; k < DROPS && used < n; k++) {
+        const d = drops.state[k]
+        if (d.life > 0) continue
+        const a = Math.random() * Math.PI * 2
+        const out = 0.6 + Math.random() * 1.6
+        d.x = x
+        d.y = y
+        d.z = z
+        d.vx = Math.cos(a) * out
+        d.vz = Math.sin(a) * out
+        d.vy = (2 + Math.random() * 2.5) * Math.min(1.2, strength)
+        d.life = 0.6 + Math.random() * 0.4
+        used++
+      }
+    },
+    [drops],
+  )
   useEffect(
     () => () => {
       streams.dispose()
@@ -208,13 +332,57 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
     [still, running],
   )
 
-  // the wake follows the player while they are in the water, stronger the faster they move
+  // the wake follows the player while they are in the water, stronger the faster they move; steps, strokes and
+  // falling in leave rings where they happen
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05)
-    const p = runStore.getState().playerPosition
+    last.clock += dt
+    rippleNow.value = last.clock
+    const st = runStore.getState()
+    const p = st.playerPosition
     const level = field.water(p.x + tile.centerX, p.z + tile.centerZ)
     const ground = heightAt(tile, p.x, p.z)
     const inWater = level > ground + 0.05 && p.y - 1 < level
+    // falling or jumping in: a big ring and a splash, more the faster you came down
+    const vy = dt > 0 ? (p.y - last.y) / dt : 0
+    last.y = p.y
+    if (inWater && !last.inWater) {
+      const hit = Math.min(1.4, 0.5 + Math.max(0, -vy) * 0.15)
+      ring(p.x, p.z, hit)
+      splash(p.x, level, p.z, hit)
+    }
+    last.inWater = inWater
+    // a ring at each step while wading and each swim stroke (half a gait cycle), and a small one now and then
+    // when standing still in the water
+    const a = st.audio
+    const crossed = (last.phase < 0.5 && a.phase >= 0.5) || a.phase < last.phase - 0.3
+    last.phase = a.phase
+    if (inWater) {
+      if (crossed && a.mode === 2) ring(p.x, p.z, 0.7)
+      else if (crossed && a.mode === 0 && a.speed > 0.4) ring(p.x, p.z, 0.35 + Math.min(0.4, a.speed * 0.1))
+      last.idle += dt
+      if (a.speed < 0.3 && last.idle > 1.8) {
+        ring(p.x, p.z, 0.2)
+        last.idle = 0
+      }
+    }
+    // droplets fly and fall back
+    const o = DUMMY
+    for (let k = 0; k < DROPS; k++) {
+      const d = drops.state[k]
+      if (d.life > 0) {
+        d.life -= dt
+        d.vy -= 9.8 * dt
+        d.x += d.vx * dt
+        d.y += d.vy * dt
+        d.z += d.vz * dt
+      }
+      o.position.set(d.x, d.life > 0 ? d.y : -1000, d.z)
+      o.scale.setScalar(d.life > 0 ? 0.5 + d.life : 0)
+      o.updateMatrix()
+      drops.mesh.setMatrixAt(k, o.matrix)
+    }
+    drops.mesh.instanceMatrix.needsUpdate = true
     const mx = p.x - last.x
     const mz = p.z - last.z
     const moved = dt > 0 ? Math.hypot(mx, mz) / dt : 0
@@ -249,6 +417,7 @@ export default function Water({ field, tile }: { field: HeightField; tile: Terra
         />
       ))}
       <mesh geometry={streams} material={running} receiveShadow />
+      <primitive object={drops.mesh} />
     </>
   )
 }
