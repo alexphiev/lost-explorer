@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
 import { runStore } from '@/game/state/run'
 import { heightAt, type Terrain } from '@/game/core/terrain'
 import type { EcoGrid } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
+import { AnimalModel, MODELS, USE_MODELS, preloadModels, type ModelKind } from './AnimalModel'
 
 /**
  * Animals, low-poly and animated in code (like the explorer): red deer herds that graze, look up and bolt; by day
@@ -380,6 +381,27 @@ function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   )
 }
 
+/** a downloaded model (deer, fox) when there is one, the procedural one meanwhile (loading) and otherwise */
+function Animal({ d, terrain }: { d: Deer; terrain: Terrain }) {
+  const proc = d.kind === 'deer' ? <DeerModel d={d} terrain={terrain} /> : <BeastModel d={d} terrain={terrain} />
+  if (!USE_MODELS || !(d.kind in MODELS)) return proc
+  return (
+    <Suspense fallback={proc}>
+      <Modelled d={d} terrain={terrain} kind={d.kind as ModelKind} />
+    </Suspense>
+  )
+}
+function Modelled({ d, terrain, kind }: { d: Deer; terrain: Terrain; kind: ModelKind }) {
+  const eyes = useRef<THREE.Group>(null)
+  const ground = useMemo(() => (x: number, z: number) => heightAt(terrain, x, z), [terrain])
+  return (
+    <>
+      <AnimalModel kind={kind} d={d} y={ground} walkSpeed={KINDS[kind].walk} eyes={eyes} onFrame={(camera) => shine(eyes.current, camera)} />
+      <Eyes ref={eyes} at={[0, 0, 0]} gap={MODELS[kind].eyes[2]} />
+    </>
+  )
+}
+
 // ---------------------------------------------------------------- birds
 
 interface Bird {
@@ -504,6 +526,10 @@ export default function Animals({
   /** the game hour now (who is about) */
   getHour: () => number
 }) {
+  // start downloading the animal models with the scene (they replace the procedural ones once loaded)
+  useEffect(() => {
+    if (USE_MODELS) preloadModels()
+  }, [])
   // the trees list changes as you walk: keep it in a ref so the birds' cooldown isn't reset
   const treesRef = useRef(trees)
   useEffect(() => {
@@ -735,7 +761,7 @@ export default function Animals({
 
   return (
     <>
-      {herds.map((h) => h.deer.map((d, i) => (d.kind === 'deer' ? <DeerModel key={`${h.id}:${i}`} d={d} terrain={terrain} /> : <BeastModel key={`${h.id}:${i}`} d={d} terrain={terrain} />)))}
+      {herds.map((h) => h.deer.map((d, i) => <Animal key={`${h.id}:${i}`} d={d} terrain={terrain} />))}
       {flocks.map((f) => f.birds.map((b, i) => <BirdModel key={`${f.id}:${i}`} b={b} />))}
       <Buzzard terrain={terrain} getHour={getHour} />
     </>
