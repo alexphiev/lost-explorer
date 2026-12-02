@@ -171,7 +171,9 @@ For the spike, animals let you come close: deer, foxes and boars look up at 20�
 Explorer model tried and reverted (same PR): Quaternius Adventurer on foot only, procedural explorer for climb / swim /
 falls; the swap and the look didn't fit, the procedural explorer stays.
 Nature models (Quaternius textured trees, rocks, bushes) were tried too: ~30 fps on desktop even within 60 m of
-the player, too heavy for phones; removed.
+the player, too heavy for phones; removed. Very low-poly downloaded trees (66–206 triangles, one palette texture)
+do fit: baked to vertex colours by `scripts/bake-tree.mjs` into `game/world/trees/*.json`, added as species
+(lowPine; lowBirch, lowRound, autumn) mixed in with the procedural ones (flora.ts recipes).
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,

@@ -84,8 +84,8 @@ export function buildEcoGrid(t: Terrain, field: HeightField, ecology: Ecology): 
 }
 
 /** Trees: a conifer or a broadleaf (gameplay: colliders, climbing, camp shelter); `sp` picks the look. */
-export const CONIFERS = ['spruce', 'fir', 'pine', 'larch', 'dead', 'dwarfPine'] as const
-export const BROADLEAVES = ['beech', 'oak', 'birch', 'alder', 'willow'] as const
+export const CONIFERS = ['spruce', 'fir', 'pine', 'larch', 'dead', 'dwarfPine', 'lowPine'] as const
+export const BROADLEAVES = ['beech', 'oak', 'birch', 'alder', 'willow', 'lowBirch', 'lowRound', 'autumn'] as const
 export const ROCKS = ['boulder', 'slab', 'stone', 'block'] as const
 export const SHRUBS = ['hazel', 'juniper', 'bramble', 'willowShrub', 'dwarfBirch', 'youngSpruce'] as const
 type Conifer = (typeof CONIFERS)[number]
@@ -111,6 +111,8 @@ const CONIFER_RECIPES: Recipe<Conifer>[] = [
   { kind: 'larch', perHa: { alpine: 9, conifer: 4, scree: 1.5 }, cluster: 3, spread: 12, scale: [0.7, 1.2], gap: 3 },
   { kind: 'dead', perHa: { conifer: 4, beech: 1.5, bog: 2, alpine: 1 }, cluster: 1, spread: 1, scale: [0.7, 1.2], gap: 3 },
   { kind: 'dwarfPine', perHa: { alpine: 22, outcrop: 4, scree: 4 }, cluster: 5, spread: 8, scale: [0.35, 0.6], gap: 1.6 },
+  // downloaded low-poly trees (species.ts, baked): mixed in with the procedural ones
+  { kind: 'lowPine', perHa: { conifer: 25, edge: 4, alpine: 2 }, cluster: 4, spread: 10, scale: [0.7, 1.3], gap: 2.6 },
 ]
 const BROADLEAF_RECIPES: Recipe<Broadleaf>[] = [
   { kind: 'beech', perHa: { beech: 130, edge: 16, conifer: 6, meadow: 0.8 }, cluster: 6, spread: 16, scale: [0.7, 1.5], gap: 3.2 },
@@ -118,6 +120,9 @@ const BROADLEAF_RECIPES: Recipe<Broadleaf>[] = [
   { kind: 'birch', perHa: { birch: 110, edge: 16, bog: 6, beech: 6, meadow: 0.8 }, cluster: 6, spread: 10, scale: [0.6, 1.2], gap: 2.2 },
   { kind: 'alder', perHa: { riverside: 28, birch: 6, bog: 3 }, cluster: 4, spread: 9, scale: [0.7, 1.2], gap: 2.6 },
   { kind: 'willow', perHa: { riverside: 14 }, cluster: 2, spread: 8, scale: [0.8, 1.3], gap: 3 },
+  { kind: 'lowBirch', perHa: { birch: 25, edge: 4, bog: 2 }, cluster: 4, spread: 10, scale: [0.7, 1.2], gap: 2.2 },
+  { kind: 'lowRound', perHa: { beech: 18, edge: 6, meadow: 0.6 }, cluster: 3, spread: 12, scale: [0.8, 1.3], gap: 3 },
+  { kind: 'autumn', perHa: { beech: 6, edge: 3 }, cluster: 2, spread: 10, scale: [0.8, 1.2], gap: 3 },
 ]
 const ROCK_RECIPES: Recipe<Rock>[] = [
   { kind: 'boulder', perHa: { outcrop: 25, scree: 12, alpine: 10, conifer: 6, beech: 3, meadow: 1.2, edge: 2, riverside: 6 }, cluster: 3, spread: 10, scale: [0.6, 2.6], gap: 1.5 },
