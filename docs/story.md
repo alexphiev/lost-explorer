@@ -306,6 +306,10 @@ at night); rabbits by day in meadows and at edges (they hop); foxes, wild boars 
 night, dawn and dusk; a tawny owl heard at night, sometimes answered (sound only). At most 3 groups at a time; each
 kind has its own distances to look up and to run, speed and flight (`KINDS` in `game/world/Animals.tsx`).
 
+**Built (life and sky, part of #77):** stars at night; crickets at dusk and at night, frogs by the water; a
+woodpecker and a buzzard's cry by day, and the buzzard circling high over you; animals' eyes shine in your torch beam
+at night.
+
 ### 10.3 Order
 Deer and birds first (most life for the effort, and they work as wolf warnings), then wolves, then the rest.
 

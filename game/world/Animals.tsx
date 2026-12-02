@@ -95,6 +95,47 @@ const M = {
   bird: lam('#3a3530'),
   wing: lam('#4a443c'),
 }
+// eyeshine: in the beam of your torch at night, eyes light up (unlit, unfogged, a little bigger far away)
+const EYE = (() => {
+  const m = new THREE.MeshBasicMaterial({ color: '#e9ffb8' })
+  m.toneMapped = false
+  m.fog = false
+  return m
+})()
+const EYE_GEO = new THREE.SphereGeometry(0.022, 6, 4)
+const EYE_RANGE = 45
+const eyeAt = new THREE.Vector3()
+const eyeDir = new THREE.Vector3()
+const EYE_BEAM = Math.cos(0.5) // the torch's cone (Scene: angle 0.42 plus its soft edge)
+/** shows the eyes (a group of two spheres) when the torch is on at night and you are near, scaled for distance */
+function shine(eyes: THREE.Group | null, camera: THREE.Camera) {
+  if (!eyes) return
+  const st = runStore.getState()
+  if (!st.torch || !st.night) {
+    eyes.visible = false
+    return
+  }
+  eyes.updateWorldMatrix(true, false)
+  eyes.getWorldPosition(eyeAt)
+  eyeAt.sub(camera.position)
+  const d = eyeAt.length()
+  // only inside the torch's beam (the camera looks where the torch points)
+  camera.getWorldDirection(eyeDir)
+  eyes.visible = d < EYE_RANGE && eyeAt.dot(eyeDir) > d * EYE_BEAM
+  // each eye grows with distance (not the pair: they must stay on the head)
+  const k = Math.max(1, d / 10)
+  for (const e of eyes.children) e.scale.setScalar(k)
+}
+function Eyes({ at, gap, ref }: { at: [number, number, number]; gap: number; ref: React.Ref<THREE.Group> }) {
+  return (
+    <group ref={ref} position={at} visible={false}>
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * gap, 0, 0]} geometry={EYE_GEO} material={EYE} />
+      ))}
+    </group>
+  )
+}
+
 const G = {
   body: new THREE.BoxGeometry(0.42, 0.45, 1.25),
   belly: new THREE.BoxGeometry(0.36, 0.12, 1.0),
@@ -120,8 +161,9 @@ const RUN_OFFS = [0, 0, Math.PI, Math.PI] // bounding: front pair, then hind pai
 function DeerModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   const root = useRef<THREE.Group>(null)
   const neck = useRef<THREE.Group>(null)
+  const eyes = useRef<THREE.Group>(null)
   const legs = useRef<(THREE.Group | null)[]>([])
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const g = root.current
     if (!g) return
     const y = heightAt(terrain, d.x, d.z)
@@ -138,6 +180,8 @@ function DeerModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
     g.rotation.x = running ? Math.sin(d.phase) * 0.12 : 0
     // the neck pitches forward and down to graze (+x tips +y toward the front), upright when alert
     if (neck.current) neck.current.rotation.x = -0.1 + 1.6 * (1 - d.head)
+    // after the body moved: the eyes are where the head is this frame
+    shine(eyes.current, camera)
   })
   return (
     <group ref={root}>
@@ -148,6 +192,7 @@ function DeerModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
       <group ref={neck} position={[0, 1.15, 0.55]}>
         <mesh position={[0, 0.25, 0.08]} rotation={[0.4, 0, 0]} geometry={G.neck} material={M.body} castShadow />
         <mesh position={[0, 0.55, 0.25]} rotation={[1.0, 0, 0]} geometry={G.head} material={M.dark} castShadow />
+        <Eyes ref={eyes} at={[0, 0.63, 0.3]} gap={0.085} />
         {[-1, 1].map((s) => (
           <mesh key={s} position={[s * 0.1, 0.72, 0.18]} rotation={[0, 0, s * 0.6]} geometry={G.ear} material={M.dark} />
         ))}
@@ -190,6 +235,8 @@ interface BeastDef {
   legs: [number, number][]
   legY: number
   leg: [number, number, string]
+  /** eyes in the head pivot: centre and half gap */
+  eyes: [V3, number]
 }
 const BEASTS: Record<Exclude<Kind, 'deer'>, BeastDef> = {
   rabbit: {
@@ -207,6 +254,7 @@ const BEASTS: Record<Exclude<Kind, 'deer'>, BeastDef> = {
     legs: [[-0.05, 0.08], [0.05, 0.08], [-0.06, -0.1], [0.06, -0.1]],
     legY: 0.12,
     leg: [0.12, 0.04, '#6e6050'],
+    eyes: [[0, 0.06, 0.09], 0.05],
   },
   fox: {
     body: [
@@ -227,6 +275,7 @@ const BEASTS: Record<Exclude<Kind, 'deer'>, BeastDef> = {
     legs: [[-0.06, 0.22], [0.06, 0.22], [-0.06, -0.22], [0.06, -0.22]],
     legY: 0.36,
     leg: [0.36, 0.05, '#2e2018'],
+    eyes: [[0, 0.07, 0.12], 0.05],
   },
   boar: {
     body: [
@@ -245,6 +294,7 @@ const BEASTS: Record<Exclude<Kind, 'deer'>, BeastDef> = {
     legs: [[-0.13, 0.32], [0.13, 0.32], [-0.13, -0.32], [0.13, -0.32]],
     legY: 0.42,
     leg: [0.42, 0.09, '#2a221c'],
+    eyes: [[0, 0.06, 0.24], 0.1],
   },
   badger: {
     body: [
@@ -262,6 +312,7 @@ const BEASTS: Record<Exclude<Kind, 'deer'>, BeastDef> = {
     legs: [[-0.11, 0.2], [0.11, 0.2], [-0.11, -0.2], [0.11, -0.2]],
     legY: 0.18,
     leg: [0.18, 0.07, '#1e1c1a'],
+    eyes: [[0, 0.05, 0.17], 0.06],
   },
 }
 // one geometry per box size and one material per colour, shared by every animal of every kind
@@ -284,8 +335,9 @@ function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   const hop = !!KINDS[d.kind].hop
   const root = useRef<THREE.Group>(null)
   const neck = useRef<THREE.Group>(null)
+  const eyes = useRef<THREE.Group>(null)
   const legs = useRef<(THREE.Group | null)[]>([])
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const g = root.current
     if (!g) return
     const y = heightAt(terrain, d.x, d.z)
@@ -303,6 +355,7 @@ function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
     g.rotation.y = d.yaw
     g.scale.setScalar(d.scale)
     if (neck.current) neck.current.rotation.x = 0.9 * (1 - d.head)
+    shine(eyes.current, camera)
   })
   const part = ([size, pos, rot, c]: Part, i: number) => <mesh key={i} position={pos} rotation={rot} geometry={box(size)} material={paint(c)} castShadow={i === 0} />
   return (
@@ -310,6 +363,7 @@ function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
       {def.body.map(part)}
       <group ref={neck} position={def.neck}>
         {def.head.map(part)}
+        <Eyes ref={eyes} at={def.eyes[0]} gap={def.eyes[1]} />
       </group>
       {def.legs.map(([x, z], i) => (
         <group
@@ -366,6 +420,64 @@ function BirdModel({ b }: { b: Bird }) {
       <group ref={r}>
         <mesh position={[-0.15, 0, 0]} geometry={G.wing} material={M.wing} />
       </group>
+    </group>
+  )
+}
+
+// ---------------------------------------------------------------- a buzzard by day
+
+/** when the buzzard is up (its cry in the soundscape uses the same hours) */
+export const buzzardHours = (h: number) => h > 8 && h < 18.5
+
+const RAPTOR_BODY = new THREE.BoxGeometry(0.14, 0.1, 0.5)
+const RAPTOR_WING = new THREE.BoxGeometry(0.75, 0.02, 0.3)
+const RAPTOR_TAIL = new THREE.BoxGeometry(0.2, 0.02, 0.2)
+const RAPTOR = lam('#5a4636', true)
+
+/**
+ * One buzzard circling high over the land you are on, by day (08:00–18:30): wings held in a shallow V, banking
+ * into the turn, its circle drifting after you. Its cry is in the soundscape.
+ */
+function Buzzard({ terrain, getHour }: { terrain: Terrain; getHour: () => number }) {
+  const g = useRef<THREE.Group>(null)
+  const s = useRef({ cx: 0, cz: 0, a: 0, set: false })
+  useFrame((_, rawDt) => {
+    const o = g.current
+    if (!o) return
+    const h = getHour()
+    o.visible = buzzardHours(h)
+    // gone for the night: tomorrow it starts again over wherever you are
+    if (!o.visible) {
+      s.current.set = false
+      return
+    }
+    const dt = Math.min(rawDt, 0.05)
+    const p = runStore.getState().playerPosition
+    const c = s.current
+    if (!c.set) {
+      c.cx = p.x + 60
+      c.cz = p.z - 40
+      c.set = true
+    }
+    // the circle drifts slowly after you (it stays in your sky without following you exactly)
+    c.cx += (p.x + 50 - c.cx) * dt * 0.03
+    c.cz += (p.z - 30 - c.cz) * dt * 0.03
+    c.a += dt * 0.22
+    const r = 48
+    const x = c.cx + Math.cos(c.a) * r
+    const z = c.cz + Math.sin(c.a) * r
+    // high over the ground under it (a ridge under the bird lifts it too)
+    o.position.set(x, Math.max(heightAt(terrain, x, z), heightAt(terrain, c.cx, c.cz)) + 75 + Math.sin(c.a * 0.7) * 6, z)
+    // flying along the circle (tangent), banked toward its centre
+    o.rotation.set(0, Math.atan2(-Math.sin(c.a), Math.cos(c.a)), 0.35)
+  })
+  return (
+    <group ref={g} visible={false}>
+      <mesh geometry={RAPTOR_BODY} material={RAPTOR} />
+      {[-1, 1].map((sd) => (
+        <mesh key={sd} position={[sd * 0.42, 0.05, 0]} rotation={[0, 0, sd * 0.18]} geometry={RAPTOR_WING} material={RAPTOR} />
+      ))}
+      <mesh position={[0, 0, -0.33]} geometry={RAPTOR_TAIL} material={RAPTOR} />
     </group>
   )
 }
@@ -625,6 +737,7 @@ export default function Animals({
     <>
       {herds.map((h) => h.deer.map((d, i) => (d.kind === 'deer' ? <DeerModel key={`${h.id}:${i}`} d={d} terrain={terrain} /> : <BeastModel key={`${h.id}:${i}`} d={d} terrain={terrain} />)))}
       {flocks.map((f) => f.birds.map((b, i) => <BirdModel key={`${f.id}:${i}`} b={b} />))}
+      <Buzzard terrain={terrain} getHour={getHour} />
     </>
   )
 }
