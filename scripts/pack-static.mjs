@@ -14,8 +14,8 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 for (const src of inputs) {
   const doc = await io.read(src)
   for (const t of [...doc.getRoot().listTextures()]) t.dispose()
-  // keep materials apart: without their textures, bark and leaves look identical and would be merged
-  await doc.transform(prune(), dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH] }), quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
+  // keep the UVs (no texture uses them once dropped) and the materials apart (without textures they look identical)
+  await doc.transform(prune({ keepAttributes: true }), dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH] }), quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
   const out = path.join(outDir, path.basename(src).replace(/\.(gltf|glb)$/, '.glb'))
   await io.write(out, doc)
 }

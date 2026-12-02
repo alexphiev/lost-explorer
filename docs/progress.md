@@ -171,8 +171,9 @@ For the spike, animals let you come close: deer, foxes and boars look up at 20�
 Nature perf spike (same PR): near trees, rocks and bushes are Quaternius Stylized Nature models (CC0) with their
 textures (bark, alpha-tested leaf cards, rock), from `public/assets/nature` (models 1.4 MB with the textures at 512²;
 packed with `scripts/pack-static.mjs`, FBX-only ones converted with FBX2glTF first). `game/world/NatureModels.ts`
-bakes each into one geometry (a group per material) at the procedural model's height; instancing, chunks, wind and
-the procedural far tier are unchanged. Spruce/fir/pine/larch/dwarf pine = PineTree_2/1/4/5/3, dead = DeadTree_1,
+bakes each into one geometry (a group per material) at the procedural model's height. Only instances within 60 m of
+the player use them (`MODEL_RADIUS` in Vegetation.tsx, re-split every 10 m walked); everything else keeps the
+procedural models (first try used them for the whole near tier, ~2 km²: 5 fps). Spruce/fir/pine/larch/dwarf pine = PineTree_2/1/4/5/3, dead = DeadTree_1,
 beech/oak/alder = NormalTree_1/2/3, birch/willow = BirchTree_2/1, rocks = Rock_2/1/3/4, bushes = Bush, hazel =
 Bush_Large. Much heavier than the procedural ones (pines ~2k triangles, broadleaves ~7–8k, vs ~100): the point is
 to measure fps on phones. Off: `USE_NATURE_MODELS = false`. The pack has no ground texture.

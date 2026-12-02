@@ -106,7 +106,9 @@ async function bake(name: string, height: number, kind: 'tree' | 'shrub' | 'rock
       for (const [k, a] of Object.entries(g.attributes)) {
         const attr = a as THREE.BufferAttribute
         const arr = new Float32Array(n * attr.itemSize)
-        for (let i = 0; i < n; i++) for (let c = 0; c < attr.itemSize; c++) arr[i * attr.itemSize + c] = attr.getComponent(from + i, c)
+        // getX/Y/Z decode quantized (normalized integer) attributes; getComponent would return the raw integers
+        const get = [attr.getX, attr.getY, attr.getZ, attr.getW]
+        for (let i = 0; i < n; i++) for (let c = 0; c < attr.itemSize; c++) arr[i * attr.itemSize + c] = get[c].call(attr, from + i)
         part.setAttribute(k, new THREE.BufferAttribute(arr, attr.itemSize))
       }
       if (!part.attributes.uv) part.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2))
