@@ -125,6 +125,8 @@ export interface RunState {
   found: number[]
   /** passed close to a small goal (cabin, boat…): it shows on the map */
   goalSeen?: boolean
+  /** stretches of the GR trail seen so far (chunks of TRAIL_CHUNK trail points): they are drawn on the map */
+  trailSeen?: number[]
   /** berry bushes already eaten (indices into the scene's berry list) */
   eaten?: number[]
   /** saw the goal's light at night */
@@ -250,8 +252,32 @@ function spotClues(v: Valley, s: RunState, x: number, z: number, hour = s.hour, 
       lines.push(`Far to the ${compassName(bearingTo(x, z, v.goal.x, v.goal.z))}, a light in the dark: ${GOALS[v.goal.kind].light}.`)
     }
   }
-  if (!lines.length && goalSeen === !!s.goalSeen) return { state: s, lines }
-  return { state: { ...s, found, marks, goalSeen, lightSeen }, lines }
+  const trailSeen = seeTrail(v, s.trailSeen, x, z, eye, !view)
+  if (!lines.length && goalSeen === !!s.goalSeen && trailSeen === s.trailSeen) return { state: s, lines }
+  return { state: { ...s, found, marks, goalSeen, lightSeen, trailSeen }, lines }
+}
+
+/** Trail points per revealed stretch of the GR (~32 m). */
+export const TRAIL_CHUNK = 8
+
+/**
+ * The stretches of the GR you have seen: within 30 m on foot, or in sight within 150 m when looking around from a
+ * viewpoint (no view direction). Returns `seen` itself when nothing is new.
+ */
+function seeTrail(v: Valley, seen: number[] | undefined, x: number, z: number, eye: number, around: boolean): number[] | undefined {
+  const t = v.trail
+  if (!t) return seen
+  const r = around ? 150 : 30
+  let next = seen
+  for (let i = 0; i < t.length; i += 2) {
+    const d = Math.hypot(t[i].x - x, t[i].z - z)
+    if (d > r) continue
+    const c = Math.floor(i / TRAIL_CHUNK)
+    if (next?.includes(c)) continue
+    if (d > 40 && !inSight(v, x, z, eye, t[i].x, t[i].z, 0.5)) continue
+    next = [...(next ?? []), c]
+  }
+  return next
 }
 
 /** What a clue says (journal, and the card shown when you stand by it). */

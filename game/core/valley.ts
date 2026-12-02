@@ -383,39 +383,49 @@ function layTrail(s: SiteInfo, goal: Goal, seed: string): Point[] | undefined {
   return out
 }
 
-/** A post every ~70 m along the trail, beside it, its arrow pointing on toward the goal. */
-/** GR posts: one every WAYMARK_STEP trail points (~88 m of trail), the first at WAYMARK_FIRST. */
-export const WAYMARK_FIRST = 4
-export const WAYMARK_STEP = 22
-
 /**
- * Painted GR marks between the posts (on a trunk or a rock by the trail, placed by the scene): one halfway between
- * each pair of posts, so you can tell you are still on the way when the trail turns. None right after a broken
- * post (finding the way there is the point). `toward`: degrees from north the walker is heading at that point.
+ * GR posts: one every ~WAYMARK_STEP trail points (~120 m of trail), the first at WAYMARK_FIRST. Each post's arrow
+ * points straight at the next post (the last at the end of the trail), so you cross the ground between by eye and
+ * compass; where the trail bends in between, the post comes sooner (never closer than WAYMARK_MIN points).
  */
-export function trailMarks(trail: Point[], clues: Clue[]): { x: number; z: number; toward: number; turn?: number }[] {
-  const out: { x: number; z: number; toward: number; turn?: number }[] = []
-  let k = 0
-  for (let i = WAYMARK_FIRST; i < trail.length - 8; i += WAYMARK_STEP, k++) {
-    const m = i + WAYMARK_STEP / 2
-    if (m + 3 >= trail.length || clues[k]?.broken) continue
-    const a = trail[m - 3]
-    const b = trail[m + 3]
-    out.push({ x: trail[m].x, z: trail[m].z, toward: ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360 })
+export const WAYMARK_FIRST = 4
+export const WAYMARK_STEP = 30
+const WAYMARK_MIN = 12
+const WAYMARK_STRAY = 28 // m: the straight line to the next post may stray this far from the trail
+
+function postIndices(s: SiteInfo, trail: Point[]): number[] {
+  const end = trail.length - 8
+  const strays = (a: number, b: number) => {
+    const dx = trail[b].x - trail[a].x
+    const dz = trail[b].z - trail[a].z
+    const l = Math.hypot(dx, dz) || 1
+    for (let j = a + 1; j < b; j++) if (Math.abs((trail[j].x - trail[a].x) * dz - (trail[j].z - trail[a].z) * dx) / l > WAYMARK_STRAY) return true
+    return false
   }
-  // where the trail bends (> 45° over ~24 m each side), the GR's turn sign just before the bend: the bands bent
-  // toward the new way (turn: 1 right, −1 left). Not on top of a post, and not two within ~48 m
-  const head = (a: Point, b: Point) => ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360
-  let last = -Infinity
-  for (let i = 8; i < trail.length - 8; i += 2) {
-    const before = head(trail[i - 6], trail[i])
-    const after = head(trail[i], trail[i + 6])
-    const d = ((after - before + 540) % 360) - 180
-    if (Math.abs(d) < 45 || i - last < 12) continue
-    const p = trail[i - 2]
-    if (clues.some((c) => c.kind === 'waymark' && Math.hypot(c.x - p.x, c.z - p.z) < 10)) continue
-    last = i
-    out.push({ x: p.x, z: p.z, toward: before, turn: d > 0 ? 1 : -1 })
+  // ground the straight line can't be walked: more than ~8 m of it too steep
+  const climbs = (a: number, b: number) => {
+    const d = Math.hypot(trail[b].x - trail[a].x, trail[b].z - trail[a].z)
+    let steep = 0
+    for (let t = 0; t <= d; t += 4) {
+      const f = t / d
+      if (slopeAt(s.map, trail[a].x + (trail[b].x - trail[a].x) * f, trail[a].z + (trail[b].z - trail[a].z) * f) > MAX_UPHILL) steep++
+    }
+    return steep > 2
+  }
+  const out = [WAYMARK_FIRST]
+  for (let i = WAYMARK_FIRST; ; ) {
+    let next = i + WAYMARK_STEP
+    if (next >= end) break
+    // the farthest post (up to the step) whose straight line holds to the trail and isn't a few metres away
+    // (a hairpin); failing that, the plain step
+    for (let c = next; c >= i + WAYMARK_MIN; c -= 2) {
+      if (!strays(i, c) && !climbs(i, c) && Math.hypot(trail[c].x - trail[i].x, trail[c].z - trail[i].z) >= 45) {
+        next = c
+        break
+      }
+    }
+    out.push(next)
+    i = next
   }
   return out
 }
@@ -497,7 +507,9 @@ function placeRuin(s: SiteInfo, seed: string, trail: Point[]): Point | undefined
 
 function waymarks(s: SiteInfo, trail: Point[]): Clue[] {
   const out: Clue[] = []
-  for (let i = WAYMARK_FIRST; i < trail.length - 8; i += WAYMARK_STEP) {
+  const idx = postIndices(s, trail)
+  const bearing = (a: Point, b: Point) => ((Math.atan2(b.x - a.x, -(b.z - a.z)) * 180) / Math.PI + 360) % 360
+  idx.forEach((i, k) => {
     const a = trail[i]
     const b = trail[Math.min(trail.length - 1, i + 6)]
     const dx = b.x - a.x
@@ -505,8 +517,10 @@ function waymarks(s: SiteInfo, trail: Point[]): Clue[] {
     const l = Math.hypot(dx, dz) || 1
     // beside the trail, on dry, gentle ground: whichever side is fine, else on the trail itself
     const side = [1.8, -1.8].find((o) => standable(s, a.x - (dz / l) * o, a.z + (dx / l) * o, 0.6)) ?? 0
-    out.push({ kind: 'waymark', x: a.x - (dz / l) * side, z: a.z + (dx / l) * side, bearing: ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360 })
-  }
+    // the arrow: straight at the next post, the last one at the end of the trail
+    const to = k + 1 < idx.length ? trail[idx[k + 1]] : trail[trail.length - 1]
+    out.push({ kind: 'waymark', x: a.x - (dz / l) * side, z: a.z + (dx / l) * side, bearing: bearing(a, to) })
+  })
   // past the middle of the trail, one post has lost its arrow: it lies in the grass and the player must find the
   // way alone. Not near the end: from there the village is already in sight
   if (out.length >= 6) out[Math.floor(out.length * 0.6)].broken = true

@@ -54,7 +54,7 @@ from any trail point, ≥ 500 m from the start, out of sight from the trail). Bo
 one knows he is missing before reading the note, the other learns it from the note itself.
 
 **On the way** (all optional, easy to miss):
-- The GR posts and painted marks (built), the cut arrow (built: where he left the trail).
+- The GR posts (built): about 110 m apart, each arrow pointing straight at the next post (sooner where the trail bends); no painted marks on trees or rocks, they misled more than they helped. The stretches of the GR you have seen are drawn on the map. The cut arrow (built: where he left the trail).
 - Initials carved on one post, his and yours, from that old hike.
 - The **ruin** (built): a shepherd's hut by the GR, about a third of the way. By its cold hearth, a camping
   stove, recent, cold: someone slept here not long ago. Under it, the **fire steel** (side quest): from then on

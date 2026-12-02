@@ -161,12 +161,9 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
   the line; level 1 initials and far howl
 
 ## Current task
-Map view (#67, merged): the map alone, full screen, zoom (wheel, pinch, +/−) and pan, tap to set a bearing; the journal
-is its own panel (J). On touch screens the map button sits with the actions, E shows only when it does something,
-camp only when you stand still. Tree climbing questioned in #66.
-Level 1 playtest PR open (#69): clearings round clues, GR turn signs on bends, read card by a
-clue, short "new clue" note, facing cone and no clue arrows on the map, closer default zoom, thorns slow you only
-inside a bush. Follow-ups in #68.
+GR PR open: posts ~110 m apart, each pointing straight at the next post (no painted marks on trees and rocks, no turn
+signs); the stretches of the GR you have seen are drawn on the map (white and red dashes). Level 1 follow-ups in #68
+(heading-up map, dusk visibility of small clues).
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,
