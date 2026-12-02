@@ -161,10 +161,10 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
   the line; level 1 initials and far howl
 
 ## Current task
-GR PR open: posts ~110 m apart, each pointing straight at the next post (no painted marks on trees and rocks, no turn
+GR (#70, merged): posts ~110 m apart, each pointing straight at the next post (no painted marks on trees and rocks, no turn
 signs); the stretches of the GR you have seen are drawn on the map (white and red dashes). Level 1 follow-ups in #68
 (heading-up map, dusk visibility of small clues).
-Map look PR open (on top of the GR PR): a simplified, sharp map (see `game/map/renderMap.ts`): flat height bands, soft
+Map look (#71): a simplified, sharp map (see `game/map/renderMap.ts`): flat height bands, soft
 hillshade, thickets as patches, contours / shores / streams as vector lines (sharp at any zoom), the fog a separate
 soft overlay. Checked on screenshots at desktop and phone size.
 
