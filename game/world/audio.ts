@@ -1,6 +1,6 @@
 /**
  * Procedural sounds for the 3D scene (Web Audio, no files): footsteps by ground, splashes and strokes,
- * running water, wind, birds by day and owls at night. One engine per scene; everything goes through a master gain (mute).
+ * running water, wind, birds by day and owls at night, crickets and frogs at dusk, a woodpecker and a buzzard by day. One engine per scene; everything goes through a master gain (mute).
  */
 export type Surface = 'grass' | 'rock' | 'water' | 'litter'
 
@@ -13,6 +13,14 @@ export interface SoundEngine {
   chirp: (pan: number, loud: number) => void
   /** a tawny owl: `answer` = the female's sharp 'ke-wick' instead of the male's hoot */
   hoot: (pan: number, loud: number, answer: boolean) => void
+  /** crickets in the grass, 0..1, eased (dusk and night) */
+  setCrickets: (level: number) => void
+  /** a frog by the water */
+  croak: (pan: number, loud: number) => void
+  /** a woodpecker drumming on a trunk */
+  drum: (pan: number, loud: number) => void
+  /** a buzzard's mewing cry from high up */
+  mew: (pan: number, loud: number) => void
   setMuted: (m: boolean) => void
   close: () => void
 }
@@ -46,6 +54,36 @@ export function createSoundEngine(muted: boolean): SoundEngine {
   const babble = loop('bandpass', 1700, 0.6)
   const rush = loop('lowpass', 500, 0.5)
   const wind = loop('bandpass', 380, 0.8)
+
+  // crickets: a 4.4 kHz tone pulsed ~28×/s, in trills about 2.4×/s; its gain follows setCrickets
+  const crickets = (() => {
+    const tone = ctx.createOscillator()
+    tone.frequency.value = 4400
+    const pulse = ctx.createGain()
+    pulse.gain.value = 0.5
+    const pulseLfo = ctx.createOscillator()
+    pulseLfo.frequency.value = 28
+    const pulseDepth = ctx.createGain()
+    pulseDepth.gain.value = 0.5
+    pulseLfo.connect(pulseDepth).connect(pulse.gain)
+    const trill = ctx.createGain()
+    trill.gain.value = 0.5
+    const trillLfo = ctx.createOscillator()
+    trillLfo.type = 'square'
+    trillLfo.frequency.value = 2.4
+    const trillDepth = ctx.createGain()
+    trillDepth.gain.value = 0.5
+    trillLfo.connect(trillDepth).connect(trill.gain)
+    const level = ctx.createGain()
+    level.gain.value = 0
+    const p = ctx.createStereoPanner()
+    p.pan.value = 0.3
+    tone.connect(pulse).connect(trill).connect(level).connect(p).connect(master)
+    tone.start()
+    pulseLfo.start()
+    trillLfo.start()
+    return level
+  })()
 
   const burst = (when: number, dur: number, type: BiquadFilterType, freq: number, q: number, gain: number, pan = 0) => {
     const src = ctx.createBufferSource()
@@ -207,6 +245,46 @@ export function createSoundEngine(muted: boolean): SoundEngine {
         note(t + 1.6, 410, 400, 0.12, 0.05)
         note(t + 1.85, 420, 390, 1.1, 0.08, 14)
       }
+    },
+    setCrickets(level) {
+      crickets.gain.setTargetAtTime(0.012 * level, ctx.currentTime, 1.5)
+    },
+    croak(pan, loud) {
+      // 'kroak': a few fast pulses of low, nasal noise
+      const t = ctx.currentTime + 0.02
+      const n = 3 + Math.floor(Math.random() * 3)
+      for (let i = 0; i < n; i++) burst(t + i * 0.045, 0.05, 'bandpass', 520 + Math.random() * 80, 6, 0.09 * loud, pan)
+    },
+    drum(pan, loud) {
+      // 14–20 knocks, quickening and fading
+      const t = ctx.currentTime + 0.02
+      const n = 14 + Math.floor(Math.random() * 7)
+      let at = t
+      for (let i = 0; i < n; i++) {
+        burst(at, 0.025, 'bandpass', 1300 + Math.random() * 200, 4, 0.06 * loud * (1 - i / (n + 4)), pan)
+        at += 0.06 - i * 0.0012
+      }
+    },
+    mew(pan, loud) {
+      // 'peee-yow': a falling, slightly hoarse whistle
+      const t = ctx.currentTime + 0.02
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.setValueAtTime(2900, t)
+      o.frequency.exponentialRampToValueAtTime(1600, t + 0.85)
+      const f = ctx.createBiquadFilter()
+      f.type = 'bandpass'
+      f.frequency.value = 2400
+      f.Q.value = 2
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(0.05 * loud, t + 0.12)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9)
+      const p = ctx.createStereoPanner()
+      p.pan.value = pan
+      o.connect(f).connect(g).connect(p).connect(master)
+      o.start(t)
+      o.stop(t + 0.95)
     },
     setMuted(m) {
       master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05)

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js'
-import { dot, mix, vec3 } from 'three/tsl'
+import { cameraPosition, dot, float, mix, mx_cell_noise_float, mx_worley_noise_float, positionWorld, smoothstep, step, vec3 } from 'three/tsl'
 import { runStore } from '@/game/state/run'
 import { atmosphereFog } from '@/game/render/tsl/atmosphere'
 import { createSunState, sunState } from './sunState'
@@ -59,7 +59,16 @@ export default function Daylight({ getHour }: { getHour: () => number }) {
     // (the disc itself stays far brighter than 1: a small crisp white core)
     const excess = lum.mul(0.5).sub(1.2).max(0)
     const soft = sky.div(excess.mul(0.25).add(1))
-    s.material.colorNode = mix(soft, soft.mul(vec3(1.0, 0.86, 0.62)), excess.div(excess.add(2)).mul(0.5))
+    const day = mix(soft, soft.mul(vec3(1.0, 0.86, 0.62)), excess.div(excess.add(2)).mul(0.5))
+    // stars at night: a small round point in ~7 % of the cells of a fine grid on the sky, fading in as the sun goes
+    // well under the horizon, and only above it
+    const dir = positionWorld.sub(cameraPosition).normalize()
+    const cells = dir.mul(170)
+    const star = step(0.93, mx_cell_noise_float(cells)).mul(float(1).sub(smoothstep(0.04, 0.16, mx_worley_noise_float(cells))))
+    const sunY = (s.sunPosition as unknown as { y: ReturnType<typeof float> }).y
+    const night = float(1).sub(smoothstep(-0.18, -0.02, sunY))
+    const bright = mx_cell_noise_float(cells.add(31.7)).mul(0.6).add(0.4)
+    s.material.colorNode = day.add(vec3(star.mul(bright).mul(night).mul(smoothstep(0.02, 0.2, dir.y)).mul(0.9)))
     s.cloudDensity.value = 0.35
     s.cloudElevation.value = 0.6
     return s

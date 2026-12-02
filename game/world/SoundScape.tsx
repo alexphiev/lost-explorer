@@ -11,7 +11,8 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
 /**
  * Sounds of the 3D scene: footsteps and strokes follow the player's gait (frame loop), running water, wind and birds
- * follow where they stand (4×/s); at night an owl calls now and then, sometimes answered from the other side. Starts on the first key or click (browsers require it), silent while the scene is paused.
+ * follow where they stand (4×/s); crickets and frogs at dusk, an owl at night (sometimes answered), a woodpecker
+ * and a buzzard by day. Starts on the first key or click (browsers require it), silent while the scene is paused.
  */
 export default function SoundScape({ field, tile, active, getHour }: { field: HeightField; tile: Terrain; active: boolean; getHour: () => number }) {
   const engine = useRef<SoundEngine | null>(null)
@@ -70,6 +71,14 @@ export default function SoundScape({ field, tile, active, getHour }: { field: He
       const hour = getHour()
       const day = hour > 6 && hour < 20 ? Math.min(1, (hour - 6) / 1.5, (20 - hour) / 1.5) : 0
       if (day > 0 && Math.random() < 0.07 * day * (1 - river * 0.7)) e.chirp(Math.random() * 1.6 - 0.8, 0.5 + Math.random() * 0.5)
+      // dusk and night: crickets in the grass, low and away from loud water; frogs by the water
+      const evening = hour >= 19.5 || hour < 5
+      const rise = hour >= 19.5 ? Math.min(1, hour - 19.5) : Math.min(1, 5 - hour)
+      e.setCrickets(evening ? rise * (1 - rel) * (1 - river * 0.8) : 0)
+      if (evening && stream + river > 0.15 && Math.random() < 0.05 * (stream + river)) e.croak(Math.random() * 1.4 - 0.7, 0.5 + Math.random() * 0.5)
+      // by day: a woodpecker now and then (~ every 2 min), a buzzard's cry (~ every 3 min; one circles, see Animals)
+      if (day > 0.5 && Math.random() < 0.002) e.drum(Math.random() * 1.6 - 0.8, 0.4 + Math.random() * 0.6)
+      if (day > 0.5 && Math.random() < 0.0014) e.mew(Math.random() * 1.2 - 0.6, 0.5 + Math.random() * 0.4)
       // night (21:30–05:00): a tawny owl about every half minute, quieter over a river; a second one answers
       const night = hour >= 21.5 || hour < 5
       if (night && Math.random() < 0.008 * (1 - river * 0.6)) {
