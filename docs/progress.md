@@ -161,13 +161,13 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
   the line; level 1 initials and far howl
 
 ## Current task
-Downloaded animals, spike (PR open): the deer and the fox are Quaternius models (CC0, skinned glTF with their clips)
+Downloaded animals, spike (merged, #84): the deer and the fox are Quaternius models (CC0, skinned glTF with their clips)
 instead of the procedural boxes: `game/world/AnimalModel.tsx` loads `public/assets/animals/*.glb`, clones one
 skeleton per animal, swaps the materials for flat Lambert and plays Idle / Eating / Walk / Gallop from the existing
 behaviour (graze, alert, flee). Packed with `scripts/pack-model.mjs` (3 MB → ~345 KB, ~115 KB gzipped each). The
 procedural model shows while loading and stays behind `USE_MODELS`. To judge on a phone: look, frame rate, sizes.
-For the spike, animals let you come close: deer, foxes and boars look up at 20–25 m and flee at 10 m, rabbits and badgers at 8 m and 4 m (were 20–70 and 11–42 m;
-×1.6–1.7 when you run). Level 1 starts with a test herd of 3 deer ~22 m away (`TEST_DEER_AT_START`, remove after the spike).
+Animals let you come close (kept after the spike: user's call): deer, foxes and boars look up at 20–25 m and flee at 10 m, rabbits and badgers at 8 m and 4 m (were 20–70 and 11–42 m;
+×1.6–1.7 when you run). Level 1 starts with a test herd of 3 deer ~22 m away (`TEST_DEER_AT_START`, kept: user's call).
 Explorer model tried and reverted (same PR): Quaternius Adventurer on foot only, procedural explorer for climb / swim /
 falls; the swap and the look didn't fit, the procedural explorer stays.
 Nature models (Quaternius textured trees, rocks, bushes) were tried too: ~30 fps on desktop even within 60 m of
