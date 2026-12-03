@@ -1,6 +1,10 @@
 import * as THREE from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { makeRng } from '@/game/core/rng'
+import lowPineData from './trees/pine.json'
+import lowBirchData from './trees/birch.json'
+import lowRoundData from './trees/round.json'
+import autumnData from './trees/stylized.json'
 
 /**
  * Low-poly models for every species in flora.ts, painted with vertex colours (trunk, foliage), in the same order as
@@ -39,6 +43,21 @@ function paint(geo: Geo, hex: string, y = 0, x = 0, z = 0, jitter = 0, seed = 'x
   g.deleteAttribute('uv')
   g.deleteAttribute('normal')
   return g
+}
+
+/** a downloaded low-poly tree, baked to vertex colours by scripts/bake-tree.mjs (66–206 triangles): near and far alike */
+function baked(d: { position: number[]; color: number[] }): Model {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(d.position, 3))
+  const col = new Float32Array(d.color.length)
+  const c = new THREE.Color()
+  for (let i = 0; i < col.length; i += 3) {
+    c.setRGB(d.color[i] / 255, d.color[i + 1] / 255, d.color[i + 2] / 255, THREE.SRGBColorSpace)
+    col.set([c.r, c.g, c.b], i)
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  return { near: g, far: g }
 }
 
 const merge = (parts: Geo[]) => {
@@ -214,8 +233,8 @@ export function makeSpecies() {
   const youngSpruce: Model = { near: merge([trunk(0.12, 0.06, 0.8, '#4e3626', 4), cone(1.1, 2.4, 1.6, '#2c5030', 7, 0.15, 'y1'), cone(0.7, 1.8, 2.6, '#315634', 6, 0.1, 'y2')]), far: null }
 
   const all = {
-    conifers: [spruce, fir, pine, larch, dead, dwarfPine],
-    broadleaves: [beech, oak, birch, alder, willow],
+    conifers: [spruce, fir, pine, larch, dead, dwarfPine, baked(lowPineData)],
+    broadleaves: [beech, oak, birch, alder, willow, baked(lowBirchData), baked(lowRoundData), baked(autumnData)],
     rocks: [boulder, slab, stone, block],
     shrubs: [hazel, juniper, bramble, willowShrub, dwarfBirch, youngSpruce],
   }

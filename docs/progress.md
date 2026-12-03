@@ -161,12 +161,19 @@ Branches: `step-1`, `step-1.5` (#2), `step-2` (#3) merged; `step-3` (#4) merged;
   the line; level 1 initials and far howl
 
 ## Current task
-Level 1 feedback #2 (PR open): the cut post moved far from the start and past the trail's closest approach; a line of
-his prints every ~45 m to the house; the closure is for the search (no rockfall); cards at the bottom of the screen
-with the text on the clue shown whole; the GR on the map between found posts; the map cone shows the body's facing;
-letting go of a climb with Space holds even with the arrows pressed. Reading the closure's notice draws the
-search area (a 200 m zone around the house, off its centre) on the map: how a player who reaches the closure finds
-the house without a compass.
+Downloaded animals, spike (PR open): the deer and the fox are Quaternius models (CC0, skinned glTF with their clips)
+instead of the procedural boxes: `game/world/AnimalModel.tsx` loads `public/assets/animals/*.glb`, clones one
+skeleton per animal, swaps the materials for flat Lambert and plays Idle / Eating / Walk / Gallop from the existing
+behaviour (graze, alert, flee). Packed with `scripts/pack-model.mjs` (3 MB → ~345 KB, ~115 KB gzipped each). The
+procedural model shows while loading and stays behind `USE_MODELS`. To judge on a phone: look, frame rate, sizes.
+For the spike, animals let you come close: deer, foxes and boars look up at 20–25 m and flee at 10 m, rabbits and badgers at 8 m and 4 m (were 20–70 and 11–42 m;
+×1.6–1.7 when you run). Level 1 starts with a test herd of 3 deer ~22 m away (`TEST_DEER_AT_START`, remove after the spike).
+Explorer model tried and reverted (same PR): Quaternius Adventurer on foot only, procedural explorer for climb / swim /
+falls; the swap and the look didn't fit, the procedural explorer stays.
+Nature models (Quaternius textured trees, rocks, bushes) were tried too: ~30 fps on desktop even within 60 m of
+the player, too heavy for phones; removed. Very low-poly downloaded trees (66–206 triangles, one palette texture)
+do fit: baked to vertex colours by `scripts/bake-tree.mjs` into `game/world/trees/*.json`, added as species
+(lowPine; lowBirch, lowRound, autumn) mixed in with the procedural ones (flora.ts recipes).
 
 ## Next action
 1. **Playtest the whole volume, levels 1 → 6** (v0 is complete but unplayed): can each level be won in its time,
@@ -180,6 +187,7 @@ Also open: water vanishing at some camera angles (#53); performance plan for lat
 None.
 
 ## Decisions (one line each)
+- Downloaded models (2026-12-02 spike): Quaternius glTF folder (not FBX/OBJ), packed to meshopt .glb with `scripts/pack-model.mjs`; Lambert flat materials swapped in at load; procedural fallback kept.
 - **Redesign (2026-11-27): travel only on foot in one continuous 3D valley; the map is a tool. See `docs/redesign-3d-only.md`.**
 - Local save in localStorage, not a cookie: the fog of war alone is ~22 KB (cookies cap at 4 KB) and nothing needs to reach a server yet.
 - Footstep sounds create a few one-shot Web Audio nodes per step from the frame loop: Web Audio nodes can't be reused; it is a handful per second, not per frame.

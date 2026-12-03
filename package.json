@@ -22,11 +22,15 @@
     "zustand": "5.1.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.2.1",
+    "@gltf-transform/extensions": "4.2.1",
+    "@gltf-transform/functions": "4.2.1",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.20.7",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",
     "@types/three": "0.187.0",
+    "meshoptimizer": "0.22.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3"
   }

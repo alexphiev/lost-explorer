@@ -68,7 +68,7 @@ Goal: **a browser game that runs smoothly (60 fps on desktop, 30–60 fps on mid
 | Need | Tool |
 |---|---|
 | Models | Kenney / Quaternius (free CC0 assets), Mixamo animations for the human character |
-| Optimisation | `gltfjsx --transform` (uses glTF-Transform: meshopt compression, deduplication, resizing) |
+| Optimisation | `node scripts/pack-model.mjs in.gltf out.glb Clip1,Clip2` (glTF-Transform: keep named clips, drop static tracks, prune, dedup, resample, quantize, meshopt). Loaded with three's `GLTFLoader` + `MeshoptDecoder` via `useLoader`, cloned with `SkeletonUtils.clone` (`game/world/AnimalModel.tsx`). Static low-poly trees: `node scripts/bake-tree.mjs in.glb out.json height` bakes the palette texture into vertex colours, imported by `game/world/species.ts` |
 | Textures (if any) | KTX2 / Basis via glTF-Transform. Prefer **vertex colours, no textures** |
 
 ### Interface, backend and testing

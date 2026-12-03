@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
 import { runStore } from '@/game/state/run'
+import { useJourney } from '@/game/state/journey'
 import { heightAt, type Terrain } from '@/game/core/terrain'
 import type { EcoGrid } from '@/game/core/flora'
 import type { Instance } from '@/game/core/placement'
+import { AnimalModel, MODELS, USE_MODELS, preloadModels, type ModelKind } from './AnimalModel'
 
 /**
  * Animals, low-poly and animated in code (like the explorer): red deer herds that graze, look up and bolt; by day
@@ -39,19 +41,21 @@ const dark = (h: number) => h >= 21.5 || h < 5
 const WOODS = new Set(['beech', 'conifer', 'birch', 'edge'])
 const KINDS: Record<Kind, KindDef> = {
   // red deer: mostly at dawn and dusk, a few by day and at night
-  deer: { homes: new Set(['meadow', 'edge', 'birch', 'beech', 'alpine', 'riverside']), hours: (h) => (dawnDusk(h) ? 1 : dark(h) ? 0.3 : 0.25), group: [2, 4], spawn: [130, 260], drop: 340, alert: 70, flee: 42, run: 9, walk: 0.6, fleeDist: 160 },
+  deer: { homes: new Set(['meadow', 'edge', 'birch', 'beech', 'alpine', 'riverside']), hours: (h) => (dawnDusk(h) ? 1 : dark(h) ? 0.3 : 0.25), group: [2, 4], spawn: [130, 260], drop: 340, alert: 25, flee: 10, run: 9, walk: 0.6, fleeDist: 160 },
   // rabbits: by day in meadows and at forest edges; freeze, then dash
-  rabbit: { homes: new Set(['meadow', 'edge', 'alpine']), hours: (h) => (dawnDusk(h) ? 0.6 : dark(h) ? 0.05 : 1), group: [1, 2], spawn: [40, 95], drop: 160, alert: 22, flee: 11, run: 6, walk: 0.5, fleeDist: 40, hop: true },
+  rabbit: { homes: new Set(['meadow', 'edge', 'alpine']), hours: (h) => (dawnDusk(h) ? 0.6 : dark(h) ? 0.05 : 1), group: [1, 2], spawn: [40, 95], drop: 160, alert: 8, flee: 4, run: 6, walk: 0.5, fleeDist: 40, hop: true },
   // foxes: night, dawn and dusk; alone; slip away early
-  fox: { homes: new Set(['edge', 'meadow', 'birch', 'beech']), hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [1, 1], spawn: [55, 120], drop: 200, alert: 45, flee: 28, run: 7, walk: 0.9, fleeDist: 90 },
+  fox: { homes: new Set(['edge', 'meadow', 'birch', 'beech']), hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [1, 1], spawn: [55, 120], drop: 200, alert: 20, flee: 10, run: 7, walk: 0.9, fleeDist: 90 },
   // wild boars: a sow and piglets in the woods; hold their ground, then crash away
-  boar: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [2, 5], spawn: [60, 130], drop: 220, alert: 35, flee: 18, run: 6.5, walk: 0.5, fleeDist: 100 },
+  boar: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.8 : 0.03), group: [2, 5], spawn: [60, 130], drop: 220, alert: 20, flee: 10, run: 6.5, walk: 0.5, fleeDist: 100 },
   // badgers: alone, slow, low to the ground, in the woods
-  badger: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.7 : 0.02), group: [1, 1], spawn: [40, 90], drop: 150, alert: 20, flee: 12, run: 3, walk: 0.35, fleeDist: 30 },
+  badger: { homes: WOODS, hours: (h) => (dark(h) ? 1 : dawnDusk(h) ? 0.7 : 0.02), group: [1, 1], spawn: [40, 90], drop: 150, alert: 8, flee: 4, run: 3, walk: 0.35, fleeDist: 30 },
 }
 /** how common each kind is, before the hour and the ground */
 const KIND_BASE: [Kind, number][] = [['deer', 1], ['rabbit', 1.2], ['fox', 0.6], ['boar', 0.5], ['badger', 0.4]]
 const MAX_GROUPS = 3
+/** model spike: a herd of deer grazing ~22 m from the start of level 1 (whatever the hour), to see them up close */
+const TEST_DEER_AT_START = true
 
 /** the animals that roam (deer have their own model, the others share BeastModel) */
 export type Kind = 'deer' | 'rabbit' | 'fox' | 'boar' | 'badger'
@@ -380,6 +384,27 @@ function BeastModel({ d, terrain }: { d: Deer; terrain: Terrain }) {
   )
 }
 
+/** a downloaded model (deer, fox) when there is one, the procedural one meanwhile (loading) and otherwise */
+function Animal({ d, terrain }: { d: Deer; terrain: Terrain }) {
+  const proc = d.kind === 'deer' ? <DeerModel d={d} terrain={terrain} /> : <BeastModel d={d} terrain={terrain} />
+  if (!USE_MODELS || !(d.kind in MODELS)) return proc
+  return (
+    <Suspense fallback={proc}>
+      <Modelled d={d} terrain={terrain} kind={d.kind as ModelKind} />
+    </Suspense>
+  )
+}
+function Modelled({ d, terrain, kind }: { d: Deer; terrain: Terrain; kind: ModelKind }) {
+  const eyes = useRef<THREE.Group>(null)
+  const ground = useMemo(() => (x: number, z: number) => heightAt(terrain, x, z), [terrain])
+  return (
+    <>
+      <AnimalModel kind={kind} d={d} y={ground} walkSpeed={KINDS[kind].walk} eyes={eyes} onFrame={(camera) => shine(eyes.current, camera)} />
+      <Eyes ref={eyes} at={[0, 0, 0]} gap={MODELS[kind].eyes[2]} />
+    </>
+  )
+}
+
 // ---------------------------------------------------------------- birds
 
 interface Bird {
@@ -504,6 +529,10 @@ export default function Animals({
   /** the game hour now (who is about) */
   getHour: () => number
 }) {
+  // start downloading the animal models with the scene (they replace the procedural ones once loaded)
+  useEffect(() => {
+    if (USE_MODELS) preloadModels()
+  }, [])
   // the trees list changes as you walk: keep it in a ref so the birds' cooldown isn't reset
   const treesRef = useRef(trees)
   useEffect(() => {
@@ -537,6 +566,39 @@ export default function Animals({
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
   }, [seed])
+
+  // model spike: deer near the player at the start of level 1
+  const testHerd = useRef(false)
+  useEffect(() => {
+    if (!TEST_DEER_AT_START || !active || testHerd.current || useJourney.getState().level !== 1) return
+    testHerd.current = true
+    const p = runStore.getState().playerPosition
+    for (let t = 0; t < 16; t++) {
+      const a = (t / 16) * Math.PI * 2
+      const x = p.x + Math.cos(a) * 22
+      const z = p.z + Math.sin(a) * 22
+      if (wet(x, z)) continue
+      const deer: Deer[] = [0, 1, 2].map((k) => ({
+        kind: 'deer' as const,
+        scale: 1,
+        x: x + (k - 1) * 3,
+        z: z + (rnd() - 0.5) * 4,
+        yaw: rnd() * 6.28,
+        state: 0,
+        speed: 0,
+        phase: rnd() * 6,
+        head: 0,
+        t: rnd() * 5,
+        stag: k === 0,
+        fleeX: 0,
+        fleeZ: 0,
+      }))
+      herdsRef.current = [...herdsRef.current, { id: nextId.current++, deer }]
+      setHerds(herdsRef.current)
+      break
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
 
   // spawn and drop groups around the player (every 3 s, not in the frame loop): who comes depends on the hour
   useEffect(() => {
@@ -735,7 +797,7 @@ export default function Animals({
 
   return (
     <>
-      {herds.map((h) => h.deer.map((d, i) => (d.kind === 'deer' ? <DeerModel key={`${h.id}:${i}`} d={d} terrain={terrain} /> : <BeastModel key={`${h.id}:${i}`} d={d} terrain={terrain} />)))}
+      {herds.map((h) => h.deer.map((d, i) => <Animal key={`${h.id}:${i}`} d={d} terrain={terrain} />))}
       {flocks.map((f) => f.birds.map((b, i) => <BirdModel key={`${f.id}:${i}`} b={b} />))}
       <Buzzard terrain={terrain} getHour={getHour} />
     </>
